@@ -89,12 +89,12 @@ object ImageProcessor {
     }
 
     fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Uri? {
-        val filename = "Aviary_${System.currentTimeMillis()}.jpg"
+        val filename = "Photify_${System.currentTimeMillis()}.jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, filename)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Aviary")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Photify")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
         }
