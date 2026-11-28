@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1A1A1A"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Stylized Aviary bird/feather emblem in Holo Cyan -->
+    <path
+        android:fillColor="#33B5E5"
+        android:pathData="M78,30C66,30 56,37 50,47C44,39 34,36 26,41C35,44 38,53 33,61C29,67 24,71 20,73C32,78 48,76 59,66C68,58 73,45 78,30Z" />
+    <path
+        android:fillColor="#0099CC"
+        android:pathData="M78,30C69,41 62,53 53,61C44,69 32,72 20,73C33,77 49,75 60,65C69,57 74,44 78,30Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61,39a2.5,2.5 0 1,0 5,0a2.5,2.5 0 1,0 -5,0" />
+</vector>
