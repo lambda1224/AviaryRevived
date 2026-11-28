@@ -1,5 +1,6 @@
 package com.aviary.revived.engine
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.*
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import java.io.InputStream
 import kotlin.math.max
@@ -37,6 +39,41 @@ data class TextOverlayItem(
 )
 
 object ImageProcessor {
+
+    fun queryGalleryUris(context: Context, limit: Int = 240): List<Uri> {
+        val uris = mutableListOf<Uri>()
+        val projection = arrayOf(MediaStore.Images.Media._ID)
+        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+        try {
+            context.contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                while (cursor.moveToNext() && uris.size < limit) {
+                    val id = cursor.getLong(idCol)
+                    uris.add(ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uris
+    }
+
+    fun loadThumbnail(context: Context, uri: Uri, sizePx: Int = 256): Bitmap? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
+            } else {
+                loadBitmapFromUri(context, uri, maxDim = sizePx)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     fun loadBitmapFromUri(context: Context, uri: Uri, maxDim: Int = 1800): Bitmap? {
         val resolver = context.contentResolver
