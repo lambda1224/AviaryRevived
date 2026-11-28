@@ -14,6 +14,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -118,49 +125,58 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (activeBitmap == null) {
-                    HomeScreen(
-                        galleryUris = galleryUris,
-                        hasGalleryPermission = hasGalleryPermission,
-                        onRequestPermission = { galleryPermLauncher.launch(galleryPermission) },
-                        onSelectPhotoUri = { uri ->
-                            val bmp = ImageProcessor.loadBitmapFromUri(this, uri)
-                            if (bmp != null) {
-                                activeBitmap = bmp
-                            } else {
-                                Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                AnimatedContent(
+                    targetState = activeBitmap,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f)) togetherWith
+                            (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f))
+                    },
+                    label = "screenTransition"
+                ) { bmp ->
+                    if (bmp == null) {
+                        HomeScreen(
+                            galleryUris = galleryUris,
+                            hasGalleryPermission = hasGalleryPermission,
+                            onRequestPermission = { galleryPermLauncher.launch(galleryPermission) },
+                            onSelectPhotoUri = { uri ->
+                                val loaded = ImageProcessor.loadBitmapFromUri(this, uri)
+                                if (loaded != null) {
+                                    activeBitmap = loaded
+                                } else {
+                                    Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onPickFromGallery = {
+                                galleryLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onTakePhoto = {
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    this, Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    launchCamera()
+                                } else {
+                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                }
                             }
-                        },
-                        onPickFromGallery = {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        onTakePhoto = {
-                            val hasPerm = ContextCompat.checkSelfPermission(
-                                this, Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPerm) {
-                                launchCamera()
-                            } else {
-                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                        )
+                    } else {
+                        EditorScreen(
+                            initialBitmap = bmp,
+                            onBack = { activeBitmap = null },
+                            onSave = { finalBmp ->
+                                val savedUri = ImageProcessor.saveBitmapToGallery(this, finalBmp)
+                                if (savedUri != null) {
+                                    Toast.makeText(this, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
+                                    activeBitmap = null
+                                } else {
+                                    Toast.makeText(this, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
+                                }
                             }
-                        }
-                    )
-                } else {
-                    EditorScreen(
-                        initialBitmap = activeBitmap!!,
-                        onBack = { activeBitmap = null },
-                        onSave = { finalBmp ->
-                            val savedUri = ImageProcessor.saveBitmapToGallery(this, finalBmp)
-                            if (savedUri != null) {
-                                Toast.makeText(this, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
-                                activeBitmap = null
-                            } else {
-                                Toast.makeText(this, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }
