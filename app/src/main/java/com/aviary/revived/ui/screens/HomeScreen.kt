@@ -1,238 +1,325 @@
 package com.aviary.revived.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aviary.revived.engine.SamplePhotoGenerator
-import com.aviary.revived.ui.theme.AviaryColors
+import com.aviary.revived.engine.ImageProcessor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val ClassicBarBg = Color(0xFF263238)
+private val ClassicFabBlue = Color(0xFF03A9F4)
+private val ClassicMutedIcon = Color(0xFF808A8F)
 
 @Composable
 fun HomeScreen(
+    galleryUris: List<Uri>,
+    hasGalleryPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onSelectPhotoUri: (Uri) -> Unit,
     onPickFromGallery: () -> Unit,
-    onTakePhoto: () -> Unit,
-    onSelectSample: (Bitmap) -> Unit
+    onTakePhoto: () -> Unit
 ) {
-    val samples = remember { SamplePhotoGenerator.createSamples() }
+    var fabExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AviaryColors.Background)
+            .background(Color(0xFF1A1A1A))
     ) {
-        // Classic Holo Dark Top Bar
+        // Classic Material Dark Blue-Grey Top Bar ("Галерея" + 3 dots)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(AviaryColors.SurfaceDark)
+                .background(ClassicBarBg)
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AviaryLogoMark(modifier = Modifier.size(30.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Photify",
-                    color = AviaryColors.TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.5.sp
-                )
-                Text(
-                    text = "PHOTO EDITOR • FREE EDITION",
-                    color = AviaryColors.HoloBlue,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+            Text(
+                text = "Галерея",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { /* overflow menu placeholder */ }) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Меню",
+                    tint = Color.White
                 )
             }
         }
-        HorizontalDivider(color = AviaryColors.HoloBlue, thickness = 2.dp)
 
-        Column(
+        // Main Area: 4-column Gallery Grid + FAB Speed-Dial
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .padding(16.dp)
+                .weight(1f)
+                .fillMaxWidth()
         ) {
-            // Primary Actions: Gallery & Camera (classic 2-tile hero)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HomeActionTile(
-                    title = "Галерея",
-                    subtitle = "Выбрать фото",
-                    icon = Icons.Default.PhotoLibrary,
-                    accent = AviaryColors.HoloBlue,
-                    onClick = onPickFromGallery,
-                    modifier = Modifier.weight(1f)
-                )
-                HomeActionTile(
-                    title = "Камера",
-                    subtitle = "Сделать снимок",
-                    icon = Icons.Default.CameraAlt,
-                    accent = AviaryColors.HoloBlueDark,
-                    onClick = onTakePhoto,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Text(
-                text = "ПРИМЕРЫ ДЛЯ ТЕСТА",
-                color = AviaryColors.TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                itemsIndexed(samples) { index, sample ->
-                    val label = when (index) {
-                        0 -> "Закат на море"
-                        1 -> "Неон Сити"
-                        2 -> "Горы"
-                        else -> "Ретро градиент"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, AviaryColors.Divider, RoundedCornerShape(4.dp))
-                            .clickable { onSelectSample(sample) }
+            if (!hasGalleryPermission) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PhotoLibrary,
+                        contentDescription = null,
+                        tint = ClassicFabBlue,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Нужен доступ к галерее, чтобы показать ваши фото",
+                        color = Color(0xFFCCCCCC),
+                        fontSize = 15.sp
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = onRequestPermission,
+                        colors = ButtonDefaults.buttonColors(containerColor = ClassicFabBlue)
                     ) {
-                        Image(
-                            bitmap = sample.asImageBitmap(),
-                            contentDescription = label,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                        Text("Разрешить доступ", color = Color.White)
+                    }
+                }
+            } else if (galleryUris.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "В галерее пока нет фото",
+                        color = Color(0xFF9E9E9E),
+                        fontSize = 14.sp
+                    )
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(galleryUris, key = { it.toString() }) { uri ->
+                        GalleryThumbnailCell(
+                            uri = uri,
+                            onClick = { onSelectPhotoUri(uri) }
                         )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color(0xCC000000))
-                                    )
-                                )
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
                     }
                 }
             }
+
+            // Light scrim when FAB speed-dial is open (matches screenshot 2)
+            AnimatedVisibility(
+                visible = fabExpanded,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xBBFFFFFF))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { fabExpanded = false }
+                )
+            }
+
+            // Floating Action Button + Speed-Dial Menu
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = 18.dp)
+            ) {
+                AnimatedVisibility(visible = fabExpanded) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        SpeedDialItem(
+                            label = "Камера",
+                            icon = Icons.Default.CameraAlt,
+                            onClick = {
+                                fabExpanded = false
+                                onTakePhoto()
+                            }
+                        )
+                        SpeedDialItem(
+                            label = "Галерея",
+                            icon = Icons.Default.FilterNone,
+                            onClick = {
+                                fabExpanded = false
+                                onPickFromGallery()
+                            }
+                        )
+                    }
+                }
+
+                FloatingActionButton(
+                    onClick = { fabExpanded = !fabExpanded },
+                    shape = CircleShape,
+                    containerColor = ClassicFabBlue,
+                    contentColor = Color.White,
+                    modifier = Modifier.size(56.dp)
+                ) {
+                    Icon(
+                        imageVector = if (fabExpanded) Icons.Default.Close else Icons.Default.Add,
+                        contentDescription = if (fabExpanded) "Закрыть" else "Добавить",
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        }
+
+        // Non-clickable Bottom Bar (exact classic 4-tab visual)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(ClassicBarBg)
+                .navigationBarsPadding()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Default.GridView,
+                    contentDescription = "Галерея",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Галерея",
+                    color = Color.White,
+                    fontSize = 11.sp
+                )
+            }
+            Icon(
+                imageVector = Icons.Default.Explore,
+                contentDescription = null,
+                tint = ClassicMutedIcon,
+                modifier = Modifier.size(24.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.Dashboard,
+                contentDescription = null,
+                tint = ClassicMutedIcon,
+                modifier = Modifier.size(24.dp)
+            )
+            Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = null,
+                tint = ClassicMutedIcon,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun HomeActionTile(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .height(110.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick),
-        color = AviaryColors.SurfacePanel,
-        tonalElevation = 2.dp
+private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
+    val context = LocalContext.current
+    var thumb by remember(uri) { mutableStateOf<Bitmap?>(null) }
+
+    LaunchedEffect(uri) {
+        thumb = withContext(Dispatchers.IO) {
+            ImageProcessor.loadThumbnail(context, uri, 256)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .background(Color(0xFF2A2A2A))
+            .clickable(onClick = onClick)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(1.dp, AviaryColors.Divider, RoundedCornerShape(4.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = accent,
-                modifier = Modifier.size(32.dp)
+        thumb?.let { bmp ->
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
             )
-            Column {
-                Text(
-                    text = title,
-                    color = AviaryColors.TextPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = subtitle,
-                    color = AviaryColors.TextSecondary,
-                    fontSize = 12.sp
+        }
+    }
+}
+
+@Composable
+private fun SpeedDialItem(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.padding(end = 6.dp)
+    ) {
+        Surface(
+            color = Color.White,
+            shape = RoundedCornerShape(3.dp),
+            shadowElevation = 4.dp,
+            modifier = Modifier.clickable(onClick = onClick)
+        ) {
+            Text(
+                text = label,
+                color = Color(0xFF212121),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+        }
+        Surface(
+            color = Color.White,
+            shape = CircleShape,
+            shadowElevation = 5.dp,
+            modifier = Modifier
+                .size(44.dp)
+                .shadow(4.dp, CircleShape)
+                .clickable(onClick = onClick)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = ClassicFabBlue,
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
-    }
-}
-
-@Composable
-fun AviaryLogoMark(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val birdPath = Path().apply {
-            moveTo(w * 0.85f, h * 0.2f)
-            cubicTo(w * 0.65f, h * 0.2f, w * 0.50f, h * 0.32f, w * 0.44f, h * 0.45f)
-            cubicTo(w * 0.35f, h * 0.34f, w * 0.22f, h * 0.30f, w * 0.14f, h * 0.36f)
-            cubicTo(w * 0.26f, h * 0.42f, w * 0.28f, h * 0.55f, w * 0.22f, h * 0.66f)
-            cubicTo(w * 0.18f, h * 0.72f, w * 0.12f, h * 0.78f, w * 0.08f, h * 0.80f)
-            cubicTo(w * 0.26f, h * 0.88f, w * 0.50f, h * 0.84f, w * 0.64f, h * 0.70f)
-            cubicTo(w * 0.76f, h * 0.58f, w * 0.82f, h * 0.40f, w * 0.85f, h * 0.2f)
-            close()
-        }
-        drawPath(birdPath, color = AviaryColors.HoloBlue)
-        drawCircle(
-            color = Color.White,
-            radius = w * 0.045f,
-            center = Offset(w * 0.66f, h * 0.33f)
-        )
     }
 }
