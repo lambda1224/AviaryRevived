@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -20,20 +21,56 @@ import com.aviary.revived.engine.ImageProcessor
 import com.aviary.revived.ui.screens.EditorScreen
 import com.aviary.revived.ui.screens.HomeScreen
 import com.aviary.revived.ui.theme.AviaryTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#111111")),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#111111"))
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#212B30")),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#212B30"))
         )
+
+        val galleryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
 
         setContent {
             AviaryTheme {
                 var activeBitmap by remember { mutableStateOf<Bitmap?>(null) }
                 var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+                var hasGalleryPermission by remember {
+                    mutableStateOf(
+                        ContextCompat.checkSelfPermission(this, galleryPermission) == PackageManager.PERMISSION_GRANTED
+                    )
+                }
+                var galleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
+                val galleryPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    hasGalleryPermission = granted
+                }
+
+                // Request gallery permission on first launch
+                LaunchedEffect(Unit) {
+                    if (!hasGalleryPermission) {
+                        galleryPermLauncher.launch(galleryPermission)
+                    }
+                }
+
+                // Load gallery URIs once permission is granted
+                LaunchedEffect(hasGalleryPermission) {
+                    if (hasGalleryPermission) {
+                        galleryUris = withContext(Dispatchers.IO) {
+                            ImageProcessor.queryGalleryUris(this@MainActivity)
+                        }
+                    }
+                }
 
                 val galleryLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.PickVisualMedia()
@@ -83,6 +120,17 @@ class MainActivity : ComponentActivity() {
 
                 if (activeBitmap == null) {
                     HomeScreen(
+                        galleryUris = galleryUris,
+                        hasGalleryPermission = hasGalleryPermission,
+                        onRequestPermission = { galleryPermLauncher.launch(galleryPermission) },
+                        onSelectPhotoUri = { uri ->
+                            val bmp = ImageProcessor.loadBitmapFromUri(this, uri)
+                            if (bmp != null) {
+                                activeBitmap = bmp
+                            } else {
+                                Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                            }
+                        },
                         onPickFromGallery = {
                             galleryLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -97,9 +145,6 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 cameraPermLauncher.launch(Manifest.permission.CAMERA)
                             }
-                        },
-                        onSelectSample = { sample ->
-                            activeBitmap = sample.copy(Bitmap.Config.ARGB_8888, true)
                         }
                     )
                 } else {
