@@ -50,6 +50,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AviaryColors.SurfaceDark)
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -77,6 +78,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .navigationBarsPadding()
                 .padding(16.dp)
         ) {
             // Primary Actions: Gallery & Camera (classic 2-tile hero)
