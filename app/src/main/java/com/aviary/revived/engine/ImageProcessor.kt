@@ -36,7 +36,10 @@ data class TextOverlayItem(
     val color: Int,
     val xRatio: Float,
     val yRatio: Float,
-    val scale: Float = 1f
+    val scale: Float = 1f,
+    val rotationDeg: Float = 0f,
+    val hasBackground: Boolean = false,
+    val fontIndex: Int = 0
 )
 
 object ImageProcessor {
@@ -537,21 +540,46 @@ object ImageProcessor {
         val minDim = min(out.width, out.height).toFloat()
         items.forEach { item ->
             val size = minDim * 0.085f * item.scale
+            val family = when (item.fontIndex % 3) {
+                1 -> Typeface.SERIF
+                2 -> Typeface.MONOSPACE
+                else -> Typeface.SANS_SERIF
+            }
             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = item.color
                 textSize = size
                 textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(family, Typeface.BOLD)
             }
             val shadow = Paint(fill).apply {
                 color = 0xAA000000.toInt()
                 style = Paint.Style.STROKE
-                strokeWidth = size * 0.12f
+                strokeWidth = size * 0.10f
             }
             val x = item.xRatio * out.width
-            val y = item.yRatio * out.height - (fill.descent() + fill.ascent()) / 2f
-            canvas.drawText(item.text, x, y, shadow)
-            canvas.drawText(item.text, x, y, fill)
+            val y = item.yRatio * out.height
+            canvas.save()
+            canvas.rotate(item.rotationDeg, x, y)
+            if (item.hasBackground) {
+                val tw = fill.measureText(item.text)
+                val padX = size * 0.4f
+                val padY = size * 0.25f
+                val bgColor = if (item.color == Color.BLACK) 0xCCFFFFFF.toInt() else 0xCC111111.toInt()
+                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgColor }
+                canvas.drawRoundRect(
+                    x - tw / 2f - padX,
+                    y - size / 2f - padY,
+                    x + tw / 2f + padX,
+                    y + size / 2f + padY,
+                    size * 0.2f, size * 0.2f, bgPaint
+                )
+            }
+            val textY = y - (fill.descent() + fill.ascent()) / 2f
+            if (!item.hasBackground) {
+                canvas.drawText(item.text, x, textY, shadow)
+            }
+            canvas.drawText(item.text, x, textY, fill)
+            canvas.restore()
         }
         return out
     }
