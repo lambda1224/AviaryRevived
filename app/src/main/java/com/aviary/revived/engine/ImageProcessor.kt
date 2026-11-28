@@ -171,15 +171,18 @@ object ImageProcessor {
         brightness: Float, // -100..100
         contrast: Float,   // 0.5..1.8
         saturation: Float, // 0..2
-        warmth: Float      // -50..50
+        warmth: Float,     // -50..50
+        exposure: Float = 0f, // -50..50
+        fade: Float = 0f      // 0..60
     ): Bitmap {
         val cm = ColorMatrix().apply { setSaturation(saturation) }
-        val t = (1f - contrast) * 128f + brightness * 1.2f
+        val effContrast = contrast * (1f - fade / 180f)
+        val t = (1f - effContrast) * 128f + brightness * 1.2f + exposure * 1.1f + fade * 0.6f
         val contrastWarmth = ColorMatrix(
             floatArrayOf(
-                contrast, 0f, 0f, 0f, t + warmth,
-                0f, contrast, 0f, 0f, t,
-                0f, 0f, contrast, 0f, t - warmth,
+                effContrast, 0f, 0f, 0f, t + warmth,
+                0f, effContrast, 0f, 0f, t,
+                0f, 0f, effContrast, 0f, t - warmth,
                 0f, 0f, 0f, 1f, 0f
             )
         )
@@ -191,6 +194,146 @@ object ImageProcessor {
             colorFilter = ColorMatrixColorFilter(cm)
         }
         canvas.drawBitmap(source, 0f, 0f, paint)
+        return out
+    }
+
+    fun applySharpness(source: Bitmap, amount: Float): Bitmap {
+        if (kotlin.math.abs(amount) < 0.05f) return source.copy(Bitmap.Config.ARGB_8888, true)
+        // Fast unsharp-mask / contrast-clarity approximation
+        val c = 1f + amount * 0.35f
+        return applyColorAdjustments(source, brightness = 0f, contrast = c.coerceIn(0.6f, 1.5f), saturation = 1f, warmth = 0f)
+    }
+
+    fun applyTransform(source: Bitmap, straightenDeg: Float, skewX: Float, skewY: Float): Bitmap {
+        val matrix = Matrix()
+        val cx = source.width / 2f
+        val cy = source.height / 2f
+        matrix.postRotate(straightenDeg, cx, cy)
+        matrix.postSkew(skewX * 0.008f, skewY * 0.008f, cx, cy)
+        val scale = 1f + kotlin.math.abs(straightenDeg) * 0.015f + (kotlin.math.abs(skewX) + kotlin.math.abs(skewY)) * 0.005f
+        matrix.postScale(scale, scale, cx, cy)
+        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
+    fun applyOverlay(source: Bitmap, style: OverlayStyle): Bitmap {
+        val out = source.copy(Bitmap.Config.ARGB_8888, true)
+        if (style == OverlayStyle.NONE) return out
+        val canvas = Canvas(out)
+        val w = out.width.toFloat()
+        val h = out.height.toFloat()
+        val minDim = min(w, h)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAAFFFFFF.toInt()
+            this.style = Paint.Style.STROKE
+            strokeWidth = minDim * 0.06f
+        }
+        when (style) {
+            OverlayStyle.CIRCLE -> canvas.drawCircle(w / 2f, h / 2f, minDim * 0.34f, paint)
+            OverlayStyle.SQUARE -> {
+                val r = minDim * 0.32f
+                canvas.drawRect(w / 2f - r, h / 2f - r, w / 2f + r, h / 2f + r, paint)
+            }
+            OverlayStyle.DIAMOND -> {
+                val r = minDim * 0.36f
+                val path = Path().apply {
+                    moveTo(w / 2f, h / 2f - r); lineTo(w / 2f + r, h / 2f)
+                    lineTo(w / 2f, h / 2f + r); lineTo(w / 2f - r, h / 2f); close()
+                }
+                canvas.drawPath(path, paint)
+            }
+            OverlayStyle.STRIPES -> {
+                canvas.drawLine(0f, h * 0.25f, w, h * 0.25f, paint)
+                canvas.drawLine(0f, h * 0.75f, w, h * 0.75f, paint)
+            }
+            OverlayStyle.NONE -> Unit
+        }
+        return out
+    }
+
+    fun applyColorSplash(source: Bitmap, colorStrokes: List<DrawStroke>): Bitmap {
+        // Base B&W image
+        val bw = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val bwCanvas = Canvas(bw)
+        val bwPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+        }
+        bwCanvas.drawBitmap(source, 0f, 0f, bwPaint)
+        if (colorStrokes.isEmpty()) return bw
+
+        // Paint original color back along strokes
+        val mask = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val maskCanvas = Canvas(mask)
+        val w = source.width.toFloat()
+        val h = source.height.toFloat()
+        val minDim = min(w, h)
+        colorStrokes.forEach { stroke ->
+            if (stroke.points.isEmpty()) return@forEach
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                strokeWidth = max(14f, stroke.strokeWidthRatio * minDim)
+            }
+            val path = Path().apply {
+                moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
+                for (i in 1 until stroke.points.size) {
+                    lineTo(stroke.points[i].x * w, stroke.points[i].y * h)
+                }
+            }
+            maskCanvas.drawPath(path, p)
+        }
+        val colorLayer = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val cCanvas = Canvas(colorLayer)
+        cCanvas.drawBitmap(mask, 0f, 0f, null)
+        cCanvas.drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        })
+        bwCanvas.drawBitmap(colorLayer, 0f, 0f, null)
+        return bw
+    }
+
+    fun applyTiltFocus(source: Bitmap, isRadial: Boolean, cxRatio: Float, cyRatio: Float, radiusRatio: Float): Bitmap {
+        val out = source.copy(Bitmap.Config.ARGB_8888, true)
+        val small = Bitmap.createScaledBitmap(source, (source.width / 10).coerceAtLeast(16), (source.height / 10).coerceAtLeast(16), true)
+        val blurred = Bitmap.createScaledBitmap(small, source.width, source.height, true)
+        val canvas = Canvas(out)
+        val w = out.width.toFloat()
+        val h = out.height.toFloat()
+        val cx = cxRatio * w
+        val cy = cyRatio * h
+        val r = radiusRatio * min(w, h)
+
+        val mask = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888)
+        val mCanvas = Canvas(mask)
+        val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        if (isRadial) {
+            gradPaint.shader = RadialGradient(
+                cx, cy, (r * 1.6f).coerceAtLeast(10f),
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.BLACK),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        } else {
+            gradPaint.shader = LinearGradient(
+                0f, cy - r * 1.4f, 0f, cy + r * 1.4f,
+                intArrayOf(Color.BLACK, Color.TRANSPARENT, Color.TRANSPARENT, Color.BLACK),
+                floatArrayOf(0f, 0.35f, 0.65f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        mCanvas.drawRect(0f, 0f, w, h, gradPaint)
+
+        val maskedBlur = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888)
+        val mbCanvas = Canvas(maskedBlur)
+        mbCanvas.drawBitmap(mask, 0f, 0f, null)
+        mbCanvas.drawBitmap(blurred, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        })
+        canvas.drawBitmap(maskedBlur, 0f, 0f, null)
         return out
     }
 
@@ -249,6 +392,14 @@ object ImageProcessor {
                 }
                 canvas.drawRect(0f, 0f, w, h, p)
             }
+            FrameStyle.THIN_WHITE -> {
+                val p = Paint().apply {
+                    color = Color.WHITE
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = border * 0.7f
+                }
+                canvas.drawRect(0f, 0f, w, h, p)
+            }
             FrameStyle.DARK_BORDER -> {
                 val p = Paint().apply {
                     color = 0xFF111111.toInt()
@@ -269,14 +420,6 @@ object ImageProcessor {
                 val p = Paint().apply { color = Color.BLACK }
                 canvas.drawRect(0f, 0f, w, bar, p)
                 canvas.drawRect(0f, h - bar, w, h, p)
-            }
-            FrameStyle.HOLO_BLUE -> {
-                val p = Paint().apply {
-                    color = 0xFF33B5E5.toInt()
-                    this.style = Paint.Style.STROKE
-                    strokeWidth = border * 1.4f
-                }
-                canvas.drawRect(0f, 0f, w, h, p)
             }
             FrameStyle.NONE -> Unit
         }
