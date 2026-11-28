@@ -95,7 +95,7 @@ fun EditorScreen(
     var pendingSticker by remember { mutableStateOf<StickerItem?>(null) }
 
     // Text state
-    var pendingText by remember { mutableStateOf("Aviary") }
+    var pendingText by remember { mutableStateOf("Photify") }
     var pendingTextColor by remember { mutableStateOf(Color.White) }
     var textXRatio by remember { mutableFloatStateOf(0.5f) }
     var textYRatio by remember { mutableFloatStateOf(0.5f) }
@@ -128,7 +128,7 @@ fun EditorScreen(
         drawStrokes.clear()
         currentStrokePoints = emptyList()
         pendingSticker = null
-        pendingText = "Aviary"
+        pendingText = "Photify"
         textXRatio = 0.5f
         textYRatio = 0.5f
         memeTop = ""
@@ -190,7 +190,7 @@ fun EditorScreen(
             }
 
             Text(
-                text = activeTool?.title ?: "Aviary",
+                text = activeTool?.title ?: "Photify",
                 color = AviaryColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.SemiBold,
