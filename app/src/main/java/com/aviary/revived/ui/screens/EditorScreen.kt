@@ -170,6 +170,7 @@ fun EditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(AviaryColors.SurfaceDark)
+                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -401,6 +402,7 @@ fun EditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AviaryColors.SurfaceDark)
+                    .navigationBarsPadding()
                     .padding(vertical = 10.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -548,6 +550,7 @@ private fun ToolSubPanel(
         modifier = Modifier
             .fillMaxWidth()
             .background(AviaryColors.SurfaceDark)
+            .navigationBarsPadding()
     ) {
         HorizontalDivider(color = AviaryColors.Divider, thickness = 1.dp)
         Row(
