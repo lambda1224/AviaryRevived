@@ -139,11 +139,11 @@ class MainActivity : ComponentActivity() {
                             hasGalleryPermission = hasGalleryPermission,
                             onRequestPermission = { galleryPermLauncher.launch(galleryPermission) },
                             onSelectPhotoUri = { uri ->
-                                val loaded = ImageProcessor.loadBitmapFromUri(this, uri)
+                                val loaded = ImageProcessor.loadBitmapFromUri(this@MainActivity, uri)
                                 if (loaded != null) {
                                     activeBitmap = loaded
                                 } else {
-                                    Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@MainActivity, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onPickFromGallery = {
@@ -153,7 +153,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onTakePhoto = {
                                 val hasPerm = ContextCompat.checkSelfPermission(
-                                    this, Manifest.permission.CAMERA
+                                    this@MainActivity, Manifest.permission.CAMERA
                                 ) == PackageManager.PERMISSION_GRANTED
                                 if (hasPerm) {
                                     launchCamera()
@@ -167,12 +167,12 @@ class MainActivity : ComponentActivity() {
                             initialBitmap = bmp,
                             onBack = { activeBitmap = null },
                             onSave = { finalBmp ->
-                                val savedUri = ImageProcessor.saveBitmapToGallery(this, finalBmp)
+                                val savedUri = ImageProcessor.saveBitmapToGallery(this@MainActivity, finalBmp)
                                 if (savedUri != null) {
-                                    Toast.makeText(this, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(this@MainActivity, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
                                     activeBitmap = null
                                 } else {
-                                    Toast.makeText(this, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@MainActivity, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         )
