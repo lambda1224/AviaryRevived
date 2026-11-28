@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -47,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aviary.revived.engine.*
 import com.aviary.revived.ui.theme.AviaryColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class AviaryTool(val title: String, val icon: ImageVector) {
     ENHANCE("Enhance", Icons.Default.AutoAwesome),
@@ -142,27 +146,57 @@ fun EditorScreen(
         memeBottom = ""
     }
 
-    // Live preview bitmap for non-overlay tools
+    // Fast downscaled source (max 720px) for instant live previews
+    val previewSource = remember(currentBitmap) {
+        val maxDim = maxOf(currentBitmap.width, currentBitmap.height)
+        if (maxDim <= 720) currentBitmap
+        else {
+            val scale = 720f / maxDim
+            Bitmap.createScaledBitmap(
+                currentBitmap,
+                (currentBitmap.width * scale).toInt().coerceAtLeast(1),
+                (currentBitmap.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        }
+    }
+
+    // GPU ColorFilter for zero-lag ADJUST slider dragging
+    val adjustColorFilter = remember(activeTool, brightness, contrast, saturation, warmth) {
+        if (activeTool != AviaryTool.ADJUST) null
+        else {
+            val cm = ColorMatrix().apply { setToSaturation(saturation) }
+            val t = (1f - contrast) * 128f + brightness * 1.2f
+            val cw = ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, t + warmth,
+                    0f, contrast, 0f, 0f, t,
+                    0f, 0f, contrast, 0f, t - warmth,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            cm.timesAssign(cw)
+            ColorFilter.colorMatrix(cm)
+        }
+    }
+
+    // Live preview bitmap for non-overlay tools (uses fast 720px previewSource)
     val previewBitmap = remember(
-        currentBitmap, activeTool, enhanceMode, selectedFilterId, selectedFrame,
-        brightness, contrast, saturation, warmth, rotationDeg, flipH, flipV,
-        vignetteIntensity, memeTop, memeBottom
+        previewSource, currentBitmap, activeTool, enhanceMode, selectedFilterId, selectedFrame,
+        rotationDeg, flipH, flipV, vignetteIntensity, memeTop, memeBottom
     ) {
         when (activeTool) {
-            AviaryTool.ENHANCE -> AviaryFilters.applyEnhance(currentBitmap, enhanceMode)
+            AviaryTool.ENHANCE -> AviaryFilters.applyEnhance(previewSource, enhanceMode)
             AviaryTool.EFFECTS -> {
                 val filter = AviaryFilters.allFilters.firstOrNull { it.id == selectedFilterId }
-                filter?.apply?.invoke(currentBitmap) ?: currentBitmap
+                filter?.apply?.invoke(previewSource) ?: previewSource
             }
-            AviaryTool.FRAMES -> ImageProcessor.applyFrame(currentBitmap, selectedFrame)
-            AviaryTool.ADJUST -> ImageProcessor.applyColorAdjustments(
-                currentBitmap, brightness, contrast, saturation, warmth
-            )
+            AviaryTool.FRAMES -> ImageProcessor.applyFrame(previewSource, selectedFrame)
             AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(
-                currentBitmap, rotationDeg, flipH, flipV
+                previewSource, rotationDeg, flipH, flipV
             )
-            AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(currentBitmap, vignetteIntensity)
-            AviaryTool.MEME -> ImageProcessor.applyMemeText(currentBitmap, memeTop, memeBottom)
+            AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(previewSource, vignetteIntensity)
+            AviaryTool.MEME -> ImageProcessor.applyMemeText(previewSource, memeTop, memeBottom)
             else -> currentBitmap
         }
     }
@@ -258,6 +292,7 @@ fun EditorScreen(
                     bitmap = previewBitmap.asImageBitmap(),
                     contentDescription = "Фото",
                     contentScale = ContentScale.Fit,
+                    colorFilter = adjustColorFilter,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -464,6 +499,20 @@ fun EditorScreen(
                     },
                     onApply = {
                         val result: Bitmap = when (currentTool) {
+                            AviaryTool.ENHANCE -> AviaryFilters.applyEnhance(currentBitmap, enhanceMode)
+                            AviaryTool.EFFECTS -> {
+                                val filter = AviaryFilters.allFilters.firstOrNull { it.id == selectedFilterId }
+                                filter?.apply?.invoke(currentBitmap) ?: currentBitmap
+                            }
+                            AviaryTool.FRAMES -> ImageProcessor.applyFrame(currentBitmap, selectedFrame)
+                            AviaryTool.ADJUST -> ImageProcessor.applyColorAdjustments(
+                                currentBitmap, brightness, contrast, saturation, warmth
+                            )
+                            AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(
+                                currentBitmap, rotationDeg, flipH, flipV
+                            )
+                            AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(currentBitmap, vignetteIntensity)
+                            AviaryTool.MEME -> ImageProcessor.applyMemeText(currentBitmap, memeTop, memeBottom)
                             AviaryTool.CROP -> {
                                 val (cw, ch) = cropDimensions(cropPreset, currentBitmap.width, currentBitmap.height)
                                 val left = (1f - cw) / 2f
@@ -483,7 +532,6 @@ fun EditorScreen(
                                     )
                                 } else currentBitmap
                             }
-                            else -> previewBitmap
                         }
                         pushBitmap(result)
                         resetToolState()
@@ -629,10 +677,18 @@ private fun EnhancePanel(selected: EnhanceMode, onSelect: (EnhanceMode) -> Unit)
 
 @Composable
 private fun EffectsPanel(source: Bitmap, selectedId: String, onSelect: (String) -> Unit) {
-    val thumbSource = remember(source) { Bitmap.createScaledBitmap(source, 96, 96, true) }
+    val thumbSource = remember(source) { Bitmap.createScaledBitmap(source, 72, 72, true) }
+    var thumbs by remember(thumbSource) { mutableStateOf<Map<String, Bitmap>>(emptyMap()) }
+
+    LaunchedEffect(thumbSource) {
+        thumbs = withContext(Dispatchers.Default) {
+            AviaryFilters.allFilters.associate { it.id to it.apply(thumbSource) }
+        }
+    }
+
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(AviaryFilters.allFilters) { filter ->
-            val thumb = remember(thumbSource, filter.id) { filter.apply(thumbSource) }
+        items(AviaryFilters.allFilters, key = { it.id }) { filter ->
+            val thumb = thumbs[filter.id] ?: thumbSource
             val isSel = filter.id == selectedId
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
