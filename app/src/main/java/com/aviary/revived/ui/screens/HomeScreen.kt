@@ -2,9 +2,16 @@ package com.aviary.revived.ui.screens
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +28,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -139,12 +148,17 @@ fun HomeScreen(
                 }
             }
 
-            // Light scrim when FAB speed-dial is open (matches screenshot 2)
-            if (fabExpanded) {
+            // Light scrim when FAB speed-dial is open (smooth fade)
+            val scrimAlpha by animateFloatAsState(
+                targetValue = if (fabExpanded) 0.73f else 0f,
+                animationSpec = tween(durationMillis = 220),
+                label = "scrimAlpha"
+            )
+            if (scrimAlpha > 0.01f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xBBFFFFFF))
+                        .background(Color.White.copy(alpha = scrimAlpha))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -153,6 +167,14 @@ fun HomeScreen(
             }
 
             // Floating Action Button + Speed-Dial Menu
+            val fabRotation by animateFloatAsState(
+                targetValue = if (fabExpanded) 45f else 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                ),
+                label = "fabRotation"
+            )
             Column(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -160,7 +182,15 @@ fun HomeScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 18.dp)
             ) {
-                if (fabExpanded) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = fabExpanded,
+                    enter = fadeIn(tween(180)) +
+                        slideInVertically(tween(220)) { it / 2 } +
+                        scaleIn(tween(200), initialScale = 0.85f),
+                    exit = fadeOut(tween(150)) +
+                        slideOutVertically(tween(180)) { it / 2 } +
+                        scaleOut(tween(160), targetScale = 0.85f)
+                ) {
                     Column(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -192,9 +222,11 @@ fun HomeScreen(
                     modifier = Modifier.size(56.dp)
                 ) {
                     Icon(
-                        imageVector = if (fabExpanded) Icons.Default.Close else Icons.Default.Add,
+                        imageVector = Icons.Default.Add,
                         contentDescription = if (fabExpanded) "Закрыть" else "Добавить",
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier
+                            .size(26.dp)
+                            .rotate(fabRotation)
                     )
                 }
             }
@@ -257,6 +289,12 @@ private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
         }
     }
 
+    val thumbAlpha by animateFloatAsState(
+        targetValue = if (thumb != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "thumbAlpha"
+    )
+
     Box(
         modifier = Modifier
             .aspectRatio(1f)
@@ -268,7 +306,9 @@ private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
                 bitmap = bmp.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(thumbAlpha)
             )
         }
     }
