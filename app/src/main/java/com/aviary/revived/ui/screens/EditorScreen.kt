@@ -2,6 +2,13 @@ package com.aviary.revived.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.PointF
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -395,125 +402,136 @@ fun EditorScreen(
             }
         }
 
-        // Bottom Tool Tray or Active Tool Panel
-        if (activeTool == null) {
-            HorizontalDivider(color = AviaryColors.Divider, thickness = 1.dp)
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(AviaryColors.SurfaceDark)
-                    .navigationBarsPadding()
-                    .padding(vertical = 10.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(AviaryTool.entries) { tool ->
-                    Column(
+        // Bottom Tool Tray or Active Tool Panel (smooth slide + fade)
+        AnimatedContent(
+            targetState = activeTool,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 3 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 3 })
+            },
+            label = "editorBottomPanel"
+        ) { currentTool ->
+            if (currentTool == null) {
+                Column {
+                    HorizontalDivider(color = AviaryColors.Divider, thickness = 1.dp)
+                    LazyRow(
                         modifier = Modifier
-                            .width(72.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable {
-                                resetToolState()
-                                if (tool == AviaryTool.STICKERS) {
-                                    pendingSticker = StickerItem(1L, "😎", 0.5f, 0.5f, 1f)
-                                }
-                                activeTool = tool
-                            }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .fillMaxWidth()
+                            .background(AviaryColors.SurfaceDark)
+                            .navigationBarsPadding()
+                            .padding(vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = tool.icon,
-                            contentDescription = tool.title,
-                            tint = AviaryColors.TextPrimary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = tool.title,
-                            color = AviaryColors.TextSecondary,
-                            fontSize = 11.sp,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        } else {
-            ToolSubPanel(
-                tool = activeTool!!,
-                onCancel = {
-                    resetToolState()
-                    activeTool = null
-                },
-                onApply = {
-                    val result: Bitmap = when (activeTool!!) {
-                        AviaryTool.CROP -> {
-                            val (cw, ch) = cropDimensions(cropPreset, currentBitmap.width, currentBitmap.height)
-                            val left = (1f - cw) / 2f
-                            val top = (1f - ch) / 2f
-                            ImageProcessor.applyCrop(currentBitmap, left, top, left + cw, top + ch)
-                        }
-                        AviaryTool.DRAW -> ImageProcessor.applyDrawStrokes(currentBitmap, drawStrokes)
-                        AviaryTool.STICKERS -> {
-                            pendingSticker?.let { ImageProcessor.applyStickers(currentBitmap, listOf(it)) }
-                                ?: currentBitmap
-                        }
-                        AviaryTool.TEXT -> {
-                            if (pendingText.isNotBlank()) {
-                                ImageProcessor.applyTextOverlays(
-                                    currentBitmap,
-                                    listOf(TextOverlayItem(1L, pendingText, pendingTextColor.toArgb(), textXRatio, textYRatio))
+                        items(AviaryTool.entries) { tool ->
+                            Column(
+                                modifier = Modifier
+                                    .width(72.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        resetToolState()
+                                        if (tool == AviaryTool.STICKERS) {
+                                            pendingSticker = StickerItem(1L, "😎", 0.5f, 0.5f, 1f)
+                                        }
+                                        activeTool = tool
+                                    }
+                                    .padding(vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = tool.icon,
+                                    contentDescription = tool.title,
+                                    tint = AviaryColors.TextPrimary,
+                                    modifier = Modifier.size(26.dp)
                                 )
-                            } else currentBitmap
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = tool.title,
+                                    color = AviaryColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        else -> previewBitmap
-                    }
-                    pushBitmap(result)
-                    resetToolState()
-                    activeTool = null
-                },
-                content = {
-                    when (activeTool!!) {
-                        AviaryTool.ENHANCE -> EnhancePanel(enhanceMode) { enhanceMode = it }
-                        AviaryTool.EFFECTS -> EffectsPanel(currentBitmap, selectedFilterId) { selectedFilterId = it }
-                        AviaryTool.FRAMES -> FramesPanel(selectedFrame) { selectedFrame = it }
-                        AviaryTool.STICKERS -> StickersPanel(pendingSticker) { pendingSticker = it }
-                        AviaryTool.ORIENTATION -> OrientationPanel(
-                            onRotateLeft = { rotationDeg = (rotationDeg - 90) % 360 },
-                            onRotateRight = { rotationDeg = (rotationDeg + 90) % 360 },
-                            onFlipH = { flipH = !flipH },
-                            onFlipV = { flipV = !flipV }
-                        )
-                        AviaryTool.CROP -> CropPanel(cropPreset) { cropPreset = it }
-                        AviaryTool.ADJUST -> AdjustPanel(
-                            activeTab = activeAdjustTab,
-                            onTabChange = { activeAdjustTab = it },
-                            brightness = brightness, onBrightness = { brightness = it },
-                            contrast = contrast, onContrast = { contrast = it },
-                            saturation = saturation, onSaturation = { saturation = it },
-                            warmth = warmth, onWarmth = { warmth = it }
-                        )
-                        AviaryTool.VIGNETTE -> VignettePanel(vignetteIntensity) { vignetteIntensity = it }
-                        AviaryTool.DRAW -> DrawPanel(
-                            selectedColor = brushColor,
-                            onColorChange = { brushColor = it },
-                            brushSize = brushSizeRatio,
-                            onBrushSize = { brushSizeRatio = it },
-                            onClear = { drawStrokes.clear() }
-                        )
-                        AviaryTool.TEXT -> TextPanel(
-                            text = pendingText,
-                            onTextChange = { pendingText = it },
-                            color = pendingTextColor,
-                            onColorChange = { pendingTextColor = it }
-                        )
-                        AviaryTool.MEME -> MemePanel(
-                            topText = memeTop, onTopChange = { memeTop = it },
-                            bottomText = memeBottom, onBottomChange = { memeBottom = it }
-                        )
                     }
                 }
-            )
+            } else {
+                ToolSubPanel(
+                    tool = currentTool,
+                    onCancel = {
+                        resetToolState()
+                        activeTool = null
+                    },
+                    onApply = {
+                        val result: Bitmap = when (currentTool) {
+                            AviaryTool.CROP -> {
+                                val (cw, ch) = cropDimensions(cropPreset, currentBitmap.width, currentBitmap.height)
+                                val left = (1f - cw) / 2f
+                                val top = (1f - ch) / 2f
+                                ImageProcessor.applyCrop(currentBitmap, left, top, left + cw, top + ch)
+                            }
+                            AviaryTool.DRAW -> ImageProcessor.applyDrawStrokes(currentBitmap, drawStrokes)
+                            AviaryTool.STICKERS -> {
+                                pendingSticker?.let { ImageProcessor.applyStickers(currentBitmap, listOf(it)) }
+                                    ?: currentBitmap
+                            }
+                            AviaryTool.TEXT -> {
+                                if (pendingText.isNotBlank()) {
+                                    ImageProcessor.applyTextOverlays(
+                                        currentBitmap,
+                                        listOf(TextOverlayItem(1L, pendingText, pendingTextColor.toArgb(), textXRatio, textYRatio))
+                                    )
+                                } else currentBitmap
+                            }
+                            else -> previewBitmap
+                        }
+                        pushBitmap(result)
+                        resetToolState()
+                        activeTool = null
+                    },
+                    content = {
+                        when (currentTool) {
+                            AviaryTool.ENHANCE -> EnhancePanel(enhanceMode) { enhanceMode = it }
+                            AviaryTool.EFFECTS -> EffectsPanel(currentBitmap, selectedFilterId) { selectedFilterId = it }
+                            AviaryTool.FRAMES -> FramesPanel(selectedFrame) { selectedFrame = it }
+                            AviaryTool.STICKERS -> StickersPanel(pendingSticker) { pendingSticker = it }
+                            AviaryTool.ORIENTATION -> OrientationPanel(
+                                onRotateLeft = { rotationDeg = (rotationDeg - 90) % 360 },
+                                onRotateRight = { rotationDeg = (rotationDeg + 90) % 360 },
+                                onFlipH = { flipH = !flipH },
+                                onFlipV = { flipV = !flipV }
+                            )
+                            AviaryTool.CROP -> CropPanel(cropPreset) { cropPreset = it }
+                            AviaryTool.ADJUST -> AdjustPanel(
+                                activeTab = activeAdjustTab,
+                                onTabChange = { activeAdjustTab = it },
+                                brightness = brightness, onBrightness = { brightness = it },
+                                contrast = contrast, onContrast = { contrast = it },
+                                saturation = saturation, onSaturation = { saturation = it },
+                                warmth = warmth, onWarmth = { warmth = it }
+                            )
+                            AviaryTool.VIGNETTE -> VignettePanel(vignetteIntensity) { vignetteIntensity = it }
+                            AviaryTool.DRAW -> DrawPanel(
+                                selectedColor = brushColor,
+                                onColorChange = { brushColor = it },
+                                brushSize = brushSizeRatio,
+                                onBrushSize = { brushSizeRatio = it },
+                                onClear = { drawStrokes.clear() }
+                            )
+                            AviaryTool.TEXT -> TextPanel(
+                                text = pendingText,
+                                onTextChange = { pendingText = it },
+                                color = pendingTextColor,
+                                onColorChange = { pendingTextColor = it }
+                            )
+                            AviaryTool.MEME -> MemePanel(
+                                topText = memeTop, onTopChange = { memeTop = it },
+                                bottomText = memeBottom, onBottomChange = { memeBottom = it }
+                            )
+                        }
+                    }
+                )
+            }
         }
     }
 }
