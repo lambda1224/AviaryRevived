@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.LruCache
 import android.util.Size
 import androidx.exifinterface.media.ExifInterface
 import java.io.InputStream
@@ -40,6 +41,12 @@ data class TextOverlayItem(
 
 object ImageProcessor {
 
+    private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    fun getCachedThumbnail(uri: Uri): Bitmap? = thumbCache.get(uri.toString())
+
     fun queryGalleryUris(context: Context, limit: Int = 240): List<Uri> {
         val uris = mutableListOf<Uri>()
         val projection = arrayOf(MediaStore.Images.Media._ID)
@@ -63,8 +70,10 @@ object ImageProcessor {
         return uris
     }
 
-    fun loadThumbnail(context: Context, uri: Uri, sizePx: Int = 256): Bitmap? {
-        return try {
+    fun loadThumbnail(context: Context, uri: Uri, sizePx: Int = 192): Bitmap? {
+        val key = uri.toString()
+        thumbCache.get(key)?.let { return it }
+        val bmp = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.loadThumbnail(uri, Size(sizePx, sizePx), null)
             } else {
@@ -73,9 +82,13 @@ object ImageProcessor {
         } catch (_: Exception) {
             null
         }
+        if (bmp != null) {
+            thumbCache.put(key, bmp)
+        }
+        return bmp
     }
 
-    fun loadBitmapFromUri(context: Context, uri: Uri, maxDim: Int = 1800): Bitmap? {
+    fun loadBitmapFromUri(context: Context, uri: Uri, maxDim: Int = 1440): Bitmap? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
