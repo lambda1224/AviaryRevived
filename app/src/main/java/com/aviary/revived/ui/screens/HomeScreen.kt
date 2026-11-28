@@ -140,11 +140,7 @@ fun HomeScreen(
             }
 
             // Light scrim when FAB speed-dial is open (matches screenshot 2)
-            AnimatedVisibility(
-                visible = fabExpanded,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
+            if (fabExpanded) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -164,7 +160,7 @@ fun HomeScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 18.dp)
             ) {
-                AnimatedVisibility(visible = fabExpanded) {
+                if (fabExpanded) {
                     Column(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
