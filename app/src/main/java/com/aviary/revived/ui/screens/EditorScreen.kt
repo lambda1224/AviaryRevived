@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
@@ -42,8 +44,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +54,7 @@ import com.aviary.revived.ui.theme.AviaryColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class AviaryTool(val title: String, val icon: ImageVector) {
     ENHANCE("Улучшить", Icons.Default.AutoFixHigh),
@@ -129,7 +132,7 @@ fun EditorScreen(
 
     // Draw & Color Splash
     val drawStrokes = remember { mutableStateListOf<DrawStroke>() }
-    var currentStrokePoints by remember { mutableStateOf<List<PointF>>(emptyList()) }
+    val currentStrokePoints = remember { mutableStateListOf<PointF>() }
     var brushColor by remember { mutableStateOf(Color.Black) }
     var brushSizeRatio by remember { mutableFloatStateOf(0.018f) }
     var splashEraser by remember { mutableStateOf(false) }
@@ -171,7 +174,7 @@ fun EditorScreen(
         transformTab = -1; straightenDeg = 0f; skewX = 0f; skewY = 0f
         cropPreset = "Польз."; cropLeft = 0.1f; cropTop = 0.1f; cropRight = 0.9f; cropBottom = 0.9f
         vignetteIntensity = 0.45f
-        drawStrokes.clear(); currentStrokePoints = emptyList(); splashEraser = false
+        drawStrokes.clear(); currentStrokePoints.clear(); splashEraser = false
         pendingSticker = null
         pendingText = "Photify"; textXRatio = 0.5f; textYRatio = 0.5f; textScale = 1f
         memeTop = ""; memeBottom = ""; editingMemeTop = null
@@ -230,11 +233,11 @@ fun EditorScreen(
         }
     }
 
-    // Live preview bitmap for non-GPU tools
+    // Live preview bitmap for non-GPU tools (VIGNETTE uses GPU Canvas below for 120fps!)
     val previewBitmap = remember(
         previewSource, currentBitmap, activeTool, enhanceMode, selectedFilterId, selectedFrame,
         selectedOverlay, rotationDeg, flipH, flipV, straightenDeg, skewX, skewY,
-        focusRadial, focusCx, focusCy, focusRadius, vignetteIntensity, memeTop, memeBottom,
+        focusRadial, focusCx, focusCy, focusRadius, memeTop, memeBottom,
         drawStrokes.size
     ) {
         when (activeTool) {
@@ -248,7 +251,6 @@ fun EditorScreen(
             AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(previewSource, rotationDeg, flipH, flipV)
             AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(previewSource, straightenDeg, skewX, skewY)
             AviaryTool.FOCUS -> ImageProcessor.applyTiltFocus(previewSource, focusRadial, focusCx, focusCy, focusRadius)
-            AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(previewSource, vignetteIntensity)
             AviaryTool.SPLASH -> ImageProcessor.applyColorSplash(previewSource, drawStrokes)
             AviaryTool.MEME -> ImageProcessor.applyMemeText(previewSource, memeTop, memeBottom)
             else -> currentBitmap
@@ -456,7 +458,7 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Draw & Color Splash interactive canvas
+                // Draw & Color Splash interactive canvas (zero-lag mutableStateList + Round caps)
                 if (activeTool == AviaryTool.DRAW || activeTool == AviaryTool.SPLASH) {
                     Canvas(
                         modifier = Modifier
@@ -464,24 +466,26 @@ fun EditorScreen(
                             .pointerInput(brushColor, brushSizeRatio, splashEraser, activeTool) {
                                 detectDragGestures(
                                     onDragStart = { offset ->
-                                        val pt = PointF(
-                                            (offset.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                            (offset.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        currentStrokePoints.clear()
+                                        currentStrokePoints.add(
+                                            PointF(
+                                                (offset.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                                (offset.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            )
                                         )
-                                        currentStrokePoints = listOf(pt)
                                     },
                                     onDrag = { change, _ ->
                                         change.consume()
-                                        val pt = PointF(
-                                            (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                            (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        currentStrokePoints.add(
+                                            PointF(
+                                                (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                                (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                            )
                                         )
-                                        currentStrokePoints = currentStrokePoints + pt
                                     },
                                     onDragEnd = {
                                         if (currentStrokePoints.isNotEmpty()) {
                                             if (activeTool == AviaryTool.SPLASH && splashEraser) {
-                                                // Erase nearby splash strokes
                                                 val last = currentStrokePoints.last()
                                                 drawStrokes.removeAll { s ->
                                                     s.points.any { p -> abs(p.x - last.x) < 0.08f && abs(p.y - last.y) < 0.08f }
@@ -489,13 +493,13 @@ fun EditorScreen(
                                             } else {
                                                 drawStrokes.add(
                                                     DrawStroke(
-                                                        points = currentStrokePoints,
+                                                        points = currentStrokePoints.toList(),
                                                         color = brushColor.toArgb(),
                                                         strokeWidthRatio = brushSizeRatio
                                                     )
                                                 )
                                             }
-                                            currentStrokePoints = emptyList()
+                                            currentStrokePoints.clear()
                                         }
                                     }
                                 )
@@ -504,12 +508,21 @@ fun EditorScreen(
                         if (activeTool == AviaryTool.DRAW) {
                             val minDim = size.minDimension
                             fun drawPathList(points: List<PointF>, c: Color, wRatio: Float) {
-                                if (points.size < 2) return
+                                if (points.isEmpty()) return
+                                val strokeWidth = (wRatio * minDim).coerceAtLeast(4f)
+                                if (points.size == 1) {
+                                    drawCircle(c, radius = strokeWidth / 2f, center = Offset(points[0].x * size.width, points[0].y * size.height))
+                                    return
+                                }
                                 val path = Path().apply {
                                     moveTo(points[0].x * size.width, points[0].y * size.height)
                                     for (i in 1 until points.size) lineTo(points[i].x * size.width, points[i].y * size.height)
                                 }
-                                drawPath(path, c, style = Stroke(width = (wRatio * minDim).coerceAtLeast(4f)))
+                                drawPath(
+                                    path = path,
+                                    color = c,
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
                             }
                             drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthRatio) }
                             drawPathList(currentStrokePoints, brushColor, brushSizeRatio)
@@ -517,7 +530,7 @@ fun EditorScreen(
                     }
                 }
 
-                // Interactive Focus / Vignette Ring
+                // Interactive Focus / Vignette Ring (GPU radial gradient for Vignette!)
                 if (activeTool == AviaryTool.FOCUS || activeTool == AviaryTool.VIGNETTE) {
                     Canvas(
                         modifier = Modifier
@@ -534,6 +547,17 @@ fun EditorScreen(
                                 }
                             }
                     ) {
+                        if (activeTool == AviaryTool.VIGNETTE && vignetteIntensity > 0.01f) {
+                            drawRect(
+                                brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                                    0.0f to Color.Transparent,
+                                    0.5f to Color.Transparent,
+                                    1.0f to Color.Black.copy(alpha = (vignetteIntensity * 0.85f).coerceIn(0f, 0.85f)),
+                                    center = Offset(size.width / 2f, size.height / 2f),
+                                    radius = size.maxDimension * 0.65f
+                                )
+                            )
+                        }
                         if (activeTool == AviaryTool.FOCUS && !focusRadial) {
                             val y1 = (focusCy - focusRadius * 0.7f) * size.height
                             val y2 = (focusCy + focusRadius * 0.7f) * size.height
@@ -548,10 +572,10 @@ fun EditorScreen(
                     }
                 }
 
-                // Interactive Sticker Overlay
+                // Interactive Sticker Overlay (pixel-accurate IntOffset!)
                 if (activeTool == AviaryTool.STICKERS && pendingSticker != null) {
                     val s = pendingSticker!!
-                    val density = LocalDensity.current.density
+                    var stickerSize by remember { mutableStateOf(IntSize.Zero) }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -559,8 +583,8 @@ fun EditorScreen(
                                 detectDragGestures { change, _ ->
                                     change.consume()
                                     pendingSticker = s.copy(
-                                        xRatio = (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f),
-                                        yRatio = (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                                        xRatio = (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f),
+                                        yRatio = (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
                                     )
                                 }
                             }
@@ -568,37 +592,44 @@ fun EditorScreen(
                         Text(
                             text = s.emoji,
                             fontSize = (44 * s.scale).sp,
-                            modifier = Modifier.offset(
-                                x = ((s.xRatio * canvasSize.width) / density - 24).dp,
-                                y = ((s.yRatio * canvasSize.height) / density - 24).dp
-                            )
+                            modifier = Modifier
+                                .onSizeChanged { stickerSize = it }
+                                .offset {
+                                    IntOffset(
+                                        (s.xRatio * canvasSize.width - stickerSize.width / 2f).roundToInt(),
+                                        (s.yRatio * canvasSize.height - stickerSize.height / 2f).roundToInt()
+                                    )
+                                }
                         )
                     }
                 }
 
-                // Interactive Text Overlay with Aviary frame & blue X button
+                // Interactive Text Overlay (pixel-accurate IntOffset!)
                 if (activeTool == AviaryTool.TEXT) {
-                    val density = LocalDensity.current.density
+                    var textBoxSize by remember { mutableStateOf(IntSize.Zero) }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(Unit) {
                                 detectDragGestures { change, _ ->
                                     change.consume()
-                                    textXRatio = (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
-                                    textYRatio = (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0.12f, 0.88f)
+                                    textXRatio = (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
+                                    textYRatio = (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0.08f, 0.92f)
                                 }
                             }
                     ) {
                         Box(
                             modifier = Modifier
-                                .offset(
-                                    x = ((textXRatio * canvasSize.width) / density - 55).dp,
-                                    y = ((textYRatio * canvasSize.height) / density - 26).dp
-                                )
+                                .onSizeChanged { textBoxSize = it }
+                                .offset {
+                                    IntOffset(
+                                        (textXRatio * canvasSize.width - textBoxSize.width / 2f).roundToInt(),
+                                        (textYRatio * canvasSize.height - textBoxSize.height / 2f).roundToInt()
+                                    )
+                                }
                                 .border(1.5.dp, Color.White)
                                 .clickable { showTextDialog = true }
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = pendingText.ifBlank { "Введите текст" },
