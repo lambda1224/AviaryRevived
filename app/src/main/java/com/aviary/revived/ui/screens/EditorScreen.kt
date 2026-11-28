@@ -2,6 +2,7 @@ package com.aviary.revived.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.PointF
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,6 +19,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -44,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -146,6 +150,10 @@ fun EditorScreen(
     var textXRatio by remember { mutableFloatStateOf(0.5f) }
     var textYRatio by remember { mutableFloatStateOf(0.5f) }
     var textScale by remember { mutableFloatStateOf(1f) }
+    var textRotation by remember { mutableFloatStateOf(0f) }
+    var textHasBg by remember { mutableStateOf(false) }
+    var textFontIdx by remember { mutableIntStateOf(0) }
+    var showTextColorRow by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
 
     // Meme
@@ -177,7 +185,26 @@ fun EditorScreen(
         drawStrokes.clear(); currentStrokePoints.clear(); splashEraser = false
         pendingSticker = null
         pendingText = "Photify"; textXRatio = 0.5f; textYRatio = 0.5f; textScale = 1f
+        textRotation = 0f; textHasBg = false; textFontIdx = 0; showTextColorRow = false
         memeTop = ""; memeBottom = ""; editingMemeTop = null
+    }
+
+    val toolTrayState = rememberLazyListState()
+
+    fun handleBackAction() {
+        when {
+            activeTool == AviaryTool.ADJUST && activeAdjustSub >= 0 -> activeAdjustSub = -1
+            activeTool == AviaryTool.TRANSFORM && transformTab >= 0 -> transformTab = -1
+            activeTool != null -> {
+                resetToolState()
+                activeTool = null
+            }
+            else -> onBack()
+        }
+    }
+
+    BackHandler(enabled = true) {
+        handleBackAction()
     }
 
     // Fast downscaled source (max 720px) for instant live previews
@@ -326,14 +353,7 @@ fun EditorScreen(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = {
-                if (activeTool != null) {
-                    resetToolState()
-                    activeTool = null
-                } else {
-                    onBack()
-                }
-            }) {
+            IconButton(onClick = { handleBackAction() }) {
                 Icon(
                     imageVector = Icons.Default.ArrowBack,
                     contentDescription = "Назад",
@@ -418,7 +438,19 @@ fun EditorScreen(
                             AviaryTool.TEXT -> if (pendingText.isNotBlank()) {
                                 ImageProcessor.applyTextOverlays(
                                     currentBitmap,
-                                    listOf(TextOverlayItem(1L, pendingText, pendingTextColor.toArgb(), textXRatio, textYRatio, textScale))
+                                    listOf(
+                                        TextOverlayItem(
+                                            id = 1L,
+                                            text = pendingText,
+                                            color = pendingTextColor.toArgb(),
+                                            xRatio = textXRatio,
+                                            yRatio = textYRatio,
+                                            scale = textScale,
+                                            rotationDeg = textRotation,
+                                            hasBackground = textHasBg,
+                                            fontIndex = textFontIdx
+                                        )
+                                    )
                                 )
                             } else currentBitmap
                             AviaryTool.MEME -> ImageProcessor.applyMemeText(currentBitmap, memeTop, memeBottom)
@@ -604,9 +636,18 @@ fun EditorScreen(
                     }
                 }
 
-                // Interactive Text Overlay (pixel-accurate IntOffset!)
-                if (activeTool == AviaryTool.TEXT) {
+                // Interactive Text Overlay (with top-left X, bottom-right resize/rotate handle, bg & font!)
+                if (activeTool == AviaryTool.TEXT && pendingText.isNotBlank()) {
                     var textBoxSize by remember { mutableStateOf(IntSize.Zero) }
+                    val fontFamily = when (textFontIdx % 3) {
+                        1 -> FontFamily.Serif
+                        2 -> FontFamily.Monospace
+                        else -> FontFamily.SansSerif
+                    }
+                    val bgPill = if (!textHasBg) Color.Transparent
+                    else if (pendingTextColor == Color.Black) Color.White.copy(alpha = 0.8f)
+                    else Color.Black.copy(alpha = 0.78f)
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -627,16 +668,54 @@ fun EditorScreen(
                                         (textYRatio * canvasSize.height - textBoxSize.height / 2f).roundToInt()
                                     )
                                 }
-                                .border(1.5.dp, Color.White)
-                                .clickable { showTextDialog = true }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .rotate(textRotation)
                         ) {
-                            Text(
-                                text = pendingText.ifBlank { "Введите текст" },
-                                color = pendingTextColor,
-                                fontSize = (24 * textScale).sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .padding(10.dp)
+                                    .background(bgPill, RoundedCornerShape(6.dp))
+                                    .border(1.5.dp, Color.White)
+                                    .clickable { showTextDialog = true }
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = pendingText,
+                                    color = pendingTextColor,
+                                    fontSize = (24 * textScale).sp,
+                                    fontFamily = fontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            // Top-left X button
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .clickable { pendingText = "" },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Удалить", tint = Color.Black, modifier = Modifier.size(14.dp))
+                            }
+                            // Bottom-right resize + rotate handle
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                                    .pointerInput(Unit) {
+                                        detectDragGestures { change, drag ->
+                                            change.consume()
+                                            textScale = (textScale + drag.x / 200f).coerceIn(0.5f, 2.5f)
+                                            textRotation = (textRotation + drag.y * 0.4f) % 360f
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.OpenInFull, contentDescription = "Размер", tint = Color.Black, modifier = Modifier.size(13.dp))
+                            }
                         }
                     }
                 }
@@ -727,6 +806,7 @@ fun EditorScreen(
         ) { currentTool ->
             if (currentTool == null) {
                 LazyRow(
+                    state = toolTrayState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(AviaryColors.SurfaceDark)
@@ -838,7 +918,12 @@ fun EditorScreen(
                         )
                         AviaryTool.TEXT -> TextPanel(
                             color = pendingTextColor,
+                            hasBg = textHasBg,
+                            showColors = showTextColorRow,
                             onColorChange = { pendingTextColor = it },
+                            onToggleBg = { textHasBg = !textHasBg },
+                            onCycleFont = { textFontIdx = (textFontIdx + 1) % 3 },
+                            onToggleColors = { showTextColorRow = !showTextColorRow },
                             onEditText = { showTextDialog = true }
                         )
                         AviaryTool.MEME -> MemePanel(
@@ -1255,26 +1340,54 @@ private fun DrawPanel(
 @Composable
 private fun TextPanel(
     color: Color,
+    hasBg: Boolean,
+    showColors: Boolean,
     onColorChange: (Color) -> Unit,
+    onToggleBg: () -> Unit,
+    onCycleFont: () -> Unit,
+    onToggleColors: () -> Unit,
     onEditText: () -> Unit
 ) {
-    val colors = listOf(Color.Black, Color.White, AviaryColors.CoralRed, AviaryColors.HoloBlue, Color(0xFFFFCA28))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OrientCircleBtn("Изменить", Icons.Default.Add, onEditText)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            colors.forEach { c ->
+    val colors = listOf(Color.Black, Color.White, AviaryColors.CoralRed, AviaryColors.HoloBlue, Color(0xFFFFCA28), Color(0xFF66BB6A))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showColors) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                colors.forEach { c ->
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(c)
+                            .border(if (c == color) 2.5.dp else 1.dp, if (c == color) AviaryColors.CoralRed else AviaryColors.Divider, CircleShape)
+                            .clickable { onColorChange(c) }
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OrientCircleBtn("Изменить", Icons.Default.TextFields, onEditText)
+            FocusBtn("Фон", Icons.Default.FormatColorText, hasBg, onToggleBg)
+            OrientCircleBtn("Шрифт", Icons.Default.Title, onCycleFont)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable(onClick = onToggleColors)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(c)
-                        .border(if (c == color) 2.5.dp else 1.dp, if (c == color) AviaryColors.CoralRed else AviaryColors.Divider, CircleShape)
-                        .clickable { onColorChange(c) }
+                        .background(color)
+                        .border(2.dp, Color.White, CircleShape)
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text("Цвет", color = AviaryColors.TextSecondary, fontSize = 11.sp)
             }
         }
     }
