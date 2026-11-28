@@ -24,11 +24,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import com.aviary.revived.engine.ImageProcessor
 import com.aviary.revived.ui.screens.EditorScreen
 import com.aviary.revived.ui.screens.HomeScreen
 import com.aviary.revived.ui.theme.AviaryTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -83,11 +85,15 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.PickVisualMedia()
                 ) { uri ->
                     if (uri != null) {
-                        val bmp = ImageProcessor.loadBitmapFromUri(this, uri)
-                        if (bmp != null) {
-                            activeBitmap = bmp
-                        } else {
-                            Toast.makeText(this, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val bmp = withContext(Dispatchers.IO) {
+                                ImageProcessor.loadBitmapFromUri(this@MainActivity, uri)
+                            }
+                            if (bmp != null) {
+                                activeBitmap = bmp
+                            } else {
+                                Toast.makeText(this@MainActivity, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 }
@@ -97,9 +103,13 @@ class MainActivity : ComponentActivity() {
                 ) { success ->
                     val uri = pendingCameraUri
                     if (success && uri != null) {
-                        val bmp = ImageProcessor.loadBitmapFromUri(this, uri)
-                        if (bmp != null) {
-                            activeBitmap = bmp
+                        lifecycleScope.launch {
+                            val bmp = withContext(Dispatchers.IO) {
+                                ImageProcessor.loadBitmapFromUri(this@MainActivity, uri)
+                            }
+                            if (bmp != null) {
+                                activeBitmap = bmp
+                            }
                         }
                     }
                 }
@@ -139,11 +149,15 @@ class MainActivity : ComponentActivity() {
                             hasGalleryPermission = hasGalleryPermission,
                             onRequestPermission = { galleryPermLauncher.launch(galleryPermission) },
                             onSelectPhotoUri = { uri ->
-                                val loaded = ImageProcessor.loadBitmapFromUri(this@MainActivity, uri)
-                                if (loaded != null) {
-                                    activeBitmap = loaded
-                                } else {
-                                    Toast.makeText(this@MainActivity, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                                lifecycleScope.launch {
+                                    val loaded = withContext(Dispatchers.IO) {
+                                        ImageProcessor.loadBitmapFromUri(this@MainActivity, uri)
+                                    }
+                                    if (loaded != null) {
+                                        activeBitmap = loaded
+                                    } else {
+                                        Toast.makeText(this@MainActivity, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                             },
                             onPickFromGallery = {
