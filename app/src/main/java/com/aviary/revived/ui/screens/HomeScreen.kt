@@ -281,11 +281,13 @@ fun HomeScreen(
 @Composable
 private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
     val context = LocalContext.current
-    var thumb by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var thumb by remember(uri) { mutableStateOf(ImageProcessor.getCachedThumbnail(uri)) }
 
     LaunchedEffect(uri) {
-        thumb = withContext(Dispatchers.IO) {
-            ImageProcessor.loadThumbnail(context, uri, 256)
+        if (thumb == null) {
+            thumb = withContext(Dispatchers.IO) {
+                ImageProcessor.loadThumbnail(context, uri, 192)
+            }
         }
     }
 
