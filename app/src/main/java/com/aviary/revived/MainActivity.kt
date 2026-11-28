@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun launchCamera() {
-                    val photoFile = File(cacheDir, "aviary_cam_${System.currentTimeMillis()}.jpg")
+                    val photoFile = File(cacheDir, "photify_cam_${System.currentTimeMillis()}.jpg")
                     val uri = FileProvider.getUriForFile(
                         this,
                         "$packageName.fileprovider",
@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
                         onSave = { finalBmp ->
                             val savedUri = ImageProcessor.saveBitmapToGallery(this, finalBmp)
                             if (savedUri != null) {
-                                Toast.makeText(this, "Сохранено в Pictures/Aviary!", Toast.LENGTH_LONG).show()
+                                Toast.makeText(this, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
                                 activeBitmap = null
                             } else {
                                 Toast.makeText(this, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
