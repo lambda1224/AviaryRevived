@@ -58,7 +58,7 @@ fun HomeScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "Aviary",
+                    text = "Photify",
                     color = AviaryColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
