@@ -298,8 +298,7 @@ object ImageProcessor {
 
     fun applyTiltFocus(source: Bitmap, isRadial: Boolean, cxRatio: Float, cyRatio: Float, radiusRatio: Float): Bitmap {
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
-        val small = Bitmap.createScaledBitmap(source, (source.width / 10).coerceAtLeast(16), (source.height / 10).coerceAtLeast(16), true)
-        val blurred = Bitmap.createScaledBitmap(small, source.width, source.height, true)
+        val blurred = fastSmoothBlur(source, radius = 14)
         val canvas = Canvas(out)
         val w = out.width.toFloat()
         val h = out.height.toFloat()
@@ -312,16 +311,16 @@ object ImageProcessor {
         val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         if (isRadial) {
             gradPaint.shader = RadialGradient(
-                cx, cy, (r * 1.6f).coerceAtLeast(10f),
+                cx, cy, (r * 1.65f).coerceAtLeast(10f),
                 intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.BLACK),
-                floatArrayOf(0f, 0.55f, 1f),
+                floatArrayOf(0f, 0.52f, 1f),
                 Shader.TileMode.CLAMP
             )
         } else {
             gradPaint.shader = LinearGradient(
                 0f, cy - r * 1.4f, 0f, cy + r * 1.4f,
                 intArrayOf(Color.BLACK, Color.TRANSPARENT, Color.TRANSPARENT, Color.BLACK),
-                floatArrayOf(0f, 0.35f, 0.65f, 1f),
+                floatArrayOf(0f, 0.32f, 0.68f, 1f),
                 Shader.TileMode.CLAMP
             )
         }
@@ -335,6 +334,64 @@ object ImageProcessor {
         })
         canvas.drawBitmap(maskedBlur, 0f, 0f, null)
         return out
+    }
+
+    private fun fastSmoothBlur(source: Bitmap, radius: Int): Bitmap {
+        // Work on half-res for speed, then 2-pass box blur (smooth Gaussian look, no blocky pixels)
+        val w = (source.width / 2).coerceAtLeast(32)
+        val h = (source.height / 2).coerceAtLeast(32)
+        val bmp = Bitmap.createScaledBitmap(source, w, h, true)
+        val pixels = IntArray(w * h)
+        val temp = IntArray(w * h)
+        bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+        val r = radius.coerceIn(2, 20)
+        val div = r * 2 + 1
+
+        repeat(2) {
+            // Horizontal pass
+            for (y in 0 until h) {
+                val rowOffset = y * w
+                var rSum = 0; var gSum = 0; var bSum = 0
+                for (i in -r..r) {
+                    val px = pixels[rowOffset + i.coerceIn(0, w - 1)]
+                    rSum += (px shr 16) and 0xFF
+                    gSum += (px shr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (x in 0 until w) {
+                    temp[rowOffset + x] = (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val outIdx = (x - r).coerceIn(0, w - 1)
+                    val inIdx = (x + r + 1).coerceIn(0, w - 1)
+                    val pOut = pixels[rowOffset + outIdx]
+                    val pIn = pixels[rowOffset + inIdx]
+                    rSum += ((pIn shr 16) and 0xFF) - ((pOut shr 16) and 0xFF)
+                    gSum += ((pIn shr 8) and 0xFF) - ((pOut shr 8) and 0xFF)
+                    bSum += (pIn and 0xFF) - (pOut and 0xFF)
+                }
+            }
+            // Vertical pass
+            for (x in 0 until w) {
+                var rSum = 0; var gSum = 0; var bSum = 0
+                for (i in -r..r) {
+                    val px = temp[i.coerceIn(0, h - 1) * w + x]
+                    rSum += (px shr 16) and 0xFF
+                    gSum += (px shr 8) and 0xFF
+                    bSum += px and 0xFF
+                }
+                for (y in 0 until h) {
+                    pixels[y * w + x] = (0xFF shl 24) or ((rSum / div) shl 16) or ((gSum / div) shl 8) or (bSum / div)
+                    val outIdx = (y - r).coerceIn(0, h - 1)
+                    val inIdx = (y + r + 1).coerceIn(0, h - 1)
+                    val pOut = temp[outIdx * w + x]
+                    val pIn = temp[inIdx * w + x]
+                    rSum += ((pIn shr 16) and 0xFF) - ((pOut shr 16) and 0xFF)
+                    gSum += ((pIn shr 8) and 0xFF) - ((pOut shr 8) and 0xFF)
+                    bSum += (pIn and 0xFF) - (pOut and 0xFF)
+                }
+            }
+        }
+        bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+        return Bitmap.createScaledBitmap(bmp, source.width, source.height, true)
     }
 
     fun applyOrientation(source: Bitmap, rotationDeg: Int, flipH: Boolean, flipV: Boolean): Bitmap {
