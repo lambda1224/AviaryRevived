@@ -258,49 +258,6 @@ object ImageProcessor {
         return out
     }
 
-    fun applyColorSplash(source: Bitmap, colorStrokes: List<DrawStroke>): Bitmap {
-        // Base B&W image
-        val bw = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val bwCanvas = Canvas(bw)
-        val bwPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-        }
-        bwCanvas.drawBitmap(source, 0f, 0f, bwPaint)
-        if (colorStrokes.isEmpty()) return bw
-
-        // Paint original color back along strokes
-        val mask = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val maskCanvas = Canvas(mask)
-        val w = source.width.toFloat()
-        val h = source.height.toFloat()
-        val minDim = min(w, h)
-        colorStrokes.forEach { stroke ->
-            if (stroke.points.isEmpty()) return@forEach
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-                strokeWidth = max(24f, stroke.strokeWidthPx)
-            }
-            val path = Path().apply {
-                moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
-                for (i in 1 until stroke.points.size) {
-                    lineTo(stroke.points[i].x * w, stroke.points[i].y * h)
-                }
-            }
-            maskCanvas.drawPath(path, p)
-        }
-        val colorLayer = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val cCanvas = Canvas(colorLayer)
-        cCanvas.drawBitmap(mask, 0f, 0f, null)
-        cCanvas.drawBitmap(source, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
-        })
-        bwCanvas.drawBitmap(colorLayer, 0f, 0f, null)
-        return bw
-    }
-
     fun applyTiltFocus(source: Bitmap, isRadial: Boolean, cxRatio: Float, cyRatio: Float, radiusRatio: Float): Bitmap {
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
         val blurred = fastSmoothBlur(source, radius = 14)
