@@ -73,7 +73,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class AviaryTool(val title: String, val icon: ImageVector) {
     ENHANCE("Улучшить", Icons.Default.AutoFixHigh),
@@ -625,28 +627,88 @@ fun EditorScreen(
             }
         }
 
-        // Center Image Canvas (supports ibisPaint X style 2-finger zoom, pan, and rotate!)
+        // Center Image Canvas (supports ibisPaint X style 2-finger zoom, pan, and rotate in screen space!)
+        var outerSize by remember { mutableStateOf(IntSize(1, 1)) }
+        var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
+
+        fun screenToCanvasNorm(pos: Offset): PointF {
+            val dx = pos.x - outerSize.width / 2f - canvasPan.x
+            val dy = pos.y - outerSize.height / 2f - canvasPan.y
+            val sx = dx / canvasScale.coerceAtLeast(0.1f)
+            val sy = dy / canvasScale.coerceAtLeast(0.1f)
+            val rad = Math.toRadians(-canvasRotation.toDouble())
+            val rx = (sx * cos(rad) - sy * sin(rad)).toFloat()
+            val ry = (sx * sin(rad) + sy * cos(rad)).toFloat()
+            val nx = ((rx + canvasSize.width / 2f) / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val ny = ((ry + canvasSize.height / 2f) / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+            return PointF(nx, ny)
+        }
+
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(AviaryColors.Background)
                 .clip(RoundedCornerShape(0.dp))
+                .onSizeChanged { outerSize = it }
                 .then(
-                    if (activeTool == null) {
-                        Modifier.pointerInput(Unit) {
+                    when (activeTool) {
+                        null -> Modifier.pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoom, rotation ->
                                 canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
                                 canvasRotation = (canvasRotation + rotation) % 360f
                                 canvasPan += pan
                             }
                         }
-                    } else Modifier
+                        AviaryTool.DRAW -> Modifier.pointerInput(brushColor, brushWidthPx, drawEraser) {
+                            awaitEachGesture {
+                                val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                var isMultiTouch = false
+                                var moved = false
+                                currentStrokePoints.clear()
+                                currentStrokePoints.add(screenToCanvasNorm(firstDown.position))
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
+                                    if (pressed.size >= 2) {
+                                        if (!isMultiTouch) {
+                                            isMultiTouch = true
+                                            currentStrokePoints.clear()
+                                        }
+                                        val zoom = event.calculateZoom()
+                                        val pan = event.calculatePan()
+                                        val rot = event.calculateRotation()
+                                        canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
+                                        canvasRotation = (canvasRotation + rot) % 360f
+                                        canvasPan += pan
+                                        event.changes.forEach { it.consume() }
+                                    } else if (!isMultiTouch) {
+                                        val change = pressed.first()
+                                        moved = true
+                                        change.consume()
+                                        currentStrokePoints.add(screenToCanvasNorm(change.position))
+                                    }
+                                }
+                                if (!isMultiTouch && (moved || currentStrokePoints.isNotEmpty()) && currentStrokePoints.isNotEmpty()) {
+                                    drawStrokes.add(
+                                        DrawStroke(
+                                            points = currentStrokePoints.toList(),
+                                            color = brushColor.toArgb(),
+                                            strokeWidthPx = brushWidthPx,
+                                            isEraser = drawEraser
+                                        )
+                                    )
+                                    currentStrokePoints.clear()
+                                }
+                            }
+                        }
+                        else -> Modifier
+                    }
                 )
                 .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
-            var canvasSize by remember { mutableStateOf(IntSize(1, 1)) }
             val aspect = previewBitmap.width.toFloat() / previewBitmap.height.coerceAtLeast(1).toFloat()
 
             Box(
@@ -669,65 +731,12 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Draw interactive canvas (1-finger draw, 2-finger zoom/pan/rotate!)
+                // Draw overlay (rendering only; gestures handled on outer screen-space Box!)
                 if (activeTool == AviaryTool.DRAW) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                            .pointerInput(brushColor, brushWidthPx, drawEraser) {
-                                awaitEachGesture {
-                                    val firstDown = awaitFirstDown(requireUnconsumed = false)
-                                    var isMultiTouch = false
-                                    var moved = false
-                                    currentStrokePoints.clear()
-                                    currentStrokePoints.add(
-                                        PointF(
-                                            (firstDown.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                            (firstDown.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                        )
-                                    )
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        val pressed = event.changes.filter { it.pressed }
-                                        if (pressed.isEmpty()) break
-                                        if (pressed.size >= 2) {
-                                            if (!isMultiTouch) {
-                                                isMultiTouch = true
-                                                currentStrokePoints.clear()
-                                            }
-                                            val zoom = event.calculateZoom()
-                                            val pan = event.calculatePan()
-                                            val rot = event.calculateRotation()
-                                            canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
-                                            canvasRotation = (canvasRotation + rot) % 360f
-                                            canvasPan += pan
-                                            event.changes.forEach { it.consume() }
-                                        } else if (!isMultiTouch) {
-                                            val change = pressed.first()
-                                            moved = true
-                                            change.consume()
-                                            currentStrokePoints.add(
-                                                PointF(
-                                                    (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                                    (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                                )
-                                            )
-                                        }
-                                    }
-                                    if (!isMultiTouch && (moved || currentStrokePoints.isNotEmpty()) && currentStrokePoints.isNotEmpty()) {
-                                        drawStrokes.add(
-                                            DrawStroke(
-                                                points = currentStrokePoints.toList(),
-                                                color = brushColor.toArgb(),
-                                                strokeWidthPx = brushWidthPx,
-                                                isEraser = drawEraser
-                                            )
-                                        )
-                                        currentStrokePoints.clear()
-                                    }
-                                }
-                            }
                     ) {
                         val imgToScreenScale = size.width / currentBitmap.width.coerceAtLeast(1).toFloat()
                         fun drawPathList(points: List<PointF>, c: Color, widthPx: Float, eraser: Boolean) {
