@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.aviary.revived.engine.*
 import com.aviary.revived.ui.theme.AviaryColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
@@ -209,6 +211,26 @@ fun EditorScreen(
                 Toast.makeText(context, "Шрифт ${dest.nameWithoutExtension} добавлен!", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(context, "Не удалось загрузить шрифт (.ttf/.otf)", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val scope = rememberCoroutineScope()
+    val layerPhotoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    ImageProcessor.loadBitmapFromUri(context, uri)
+                }
+                if (bmp != null) {
+                    val num = nextLayerId++
+                    layers.add(EditorLayer(num, "Фото $num", bmp, visible = true))
+                    activeLayerIndex = layers.lastIndex
+                } else {
+                    Toast.makeText(context, "Не удалось загрузить фото", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -360,14 +382,23 @@ fun EditorScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Слои ($countText)", color = AviaryColors.TextPrimary, fontSize = 18.sp)
-                    TextButton(onClick = {
-                        val num = nextLayerId++
-                        val base = currentBitmap.copy(Bitmap.Config.ARGB_8888, true)
-                        layers.add(EditorLayer(num, "Слой $num", base, visible = true))
-                        activeLayerIndex = layers.lastIndex
-                    }) {
-                        Text("+ Добавить", color = AviaryColors.CoralRed, fontWeight = FontWeight.Bold)
+                    Text("Слои ($countText)", color = AviaryColors.TextPrimary, fontSize = 17.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            layerPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }) {
+                            Text("+ Фото", color = AviaryColors.HoloBlue, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = {
+                            val num = nextLayerId++
+                            val base = currentBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                            layers.add(EditorLayer(num, "Слой $num", base, visible = true))
+                            activeLayerIndex = layers.lastIndex
+                        }) {
+                            Text("+ Слой", color = AviaryColors.CoralRed, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             },
