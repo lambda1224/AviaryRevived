@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
 data class DrawStroke(
     val points: List<PointF>,
     val color: Int,
-    val strokeWidthRatio: Float
+    val strokeWidthPx: Float = 24f,
+    val isEraser: Boolean = false
 )
 
 data class StickerItem(
@@ -39,7 +40,8 @@ data class TextOverlayItem(
     val scale: Float = 1f,
     val rotationDeg: Float = 0f,
     val hasBackground: Boolean = false,
-    val fontIndex: Int = 0
+    val fontIndex: Int = 0,
+    val customFontPath: String? = null
 )
 
 object ImageProcessor {
@@ -279,7 +281,7 @@ object ImageProcessor {
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                strokeWidth = max(14f, stroke.strokeWidthRatio * minDim)
+                strokeWidth = max(24f, stroke.strokeWidthPx)
             }
             val path = Path().apply {
                 moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
@@ -488,23 +490,27 @@ object ImageProcessor {
 
     fun applyDrawStrokes(source: Bitmap, strokes: List<DrawStroke>): Bitmap {
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(out)
+        if (strokes.isEmpty()) return out
+        val overlay = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888)
+        val overlayCanvas = Canvas(overlay)
         val w = out.width.toFloat()
         val h = out.height.toFloat()
-        val minDim = min(w, h)
 
         strokes.forEach { stroke ->
             if (stroke.points.isEmpty()) return@forEach
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = stroke.color
+                color = if (stroke.isEraser) Color.TRANSPARENT else stroke.color
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
                 strokeJoin = Paint.Join.ROUND
-                strokeWidth = max(4f, stroke.strokeWidthRatio * minDim)
+                strokeWidth = stroke.strokeWidthPx.coerceIn(1f, 1000f)
+                if (stroke.isEraser) {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+                }
             }
             if (stroke.points.size == 1) {
                 val pt = stroke.points.first()
-                canvas.drawPoint(pt.x * w, pt.y * h, paint)
+                overlayCanvas.drawPoint(pt.x * w, pt.y * h, paint)
             } else {
                 val path = Path().apply {
                     moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
@@ -512,9 +518,10 @@ object ImageProcessor {
                         lineTo(stroke.points[i].x * w, stroke.points[i].y * h)
                     }
                 }
-                canvas.drawPath(path, paint)
+                overlayCanvas.drawPath(path, paint)
             }
         }
+        Canvas(out).drawBitmap(overlay, 0f, 0f, null)
         return out
     }
 
@@ -540,16 +547,24 @@ object ImageProcessor {
         val minDim = min(out.width, out.height).toFloat()
         items.forEach { item ->
             val size = minDim * 0.085f * item.scale
-            val family = when (item.fontIndex % 3) {
-                1 -> Typeface.SERIF
-                2 -> Typeface.MONOSPACE
-                else -> Typeface.SANS_SERIF
+            val customTf = item.customFontPath?.let { path ->
+                try {
+                    val f = java.io.File(path)
+                    if (f.exists()) Typeface.createFromFile(f) else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val tf = customTf ?: when (item.fontIndex % 3) {
+                1 -> Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                2 -> Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                else -> Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             }
             val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = item.color
                 textSize = size
                 textAlign = Paint.Align.CENTER
-                typeface = Typeface.create(family, Typeface.BOLD)
+                typeface = tf
             }
             val shadow = Paint(fill).apply {
                 color = 0xAA000000.toInt()
@@ -580,41 +595,6 @@ object ImageProcessor {
             }
             canvas.drawText(item.text, x, textY, fill)
             canvas.restore()
-        }
-        return out
-    }
-
-    fun applyMemeText(source: Bitmap, topText: String, bottomText: String): Bitmap {
-        val out = source.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(out)
-        val minDim = min(out.width, out.height).toFloat()
-        val textSize = minDim * 0.11f
-
-        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            this.textSize = textSize
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        }
-        val strokePaint = Paint(fillPaint).apply {
-            color = Color.BLACK
-            style = Paint.Style.STROKE
-            strokeWidth = textSize * 0.15f
-            strokeJoin = Paint.Join.ROUND
-        }
-
-        val cx = out.width / 2f
-        if (topText.isNotBlank()) {
-            val top = topText.uppercase()
-            val y = out.height * 0.08f - fillPaint.ascent()
-            canvas.drawText(top, cx, y, strokePaint)
-            canvas.drawText(top, cx, y, fillPaint)
-        }
-        if (bottomText.isNotBlank()) {
-            val bottom = bottomText.uppercase()
-            val y = out.height * 0.92f - fillPaint.descent()
-            canvas.drawText(bottom, cx, y, strokePaint)
-            canvas.drawText(bottom, cx, y, fillPaint)
         }
         return out
     }
