@@ -88,10 +88,16 @@ enum class AviaryTool(val title: String, val icon: ImageVector) {
     VIGNETTE("Виньетка", Icons.Default.Vignette),
     ORIENTATION("Ориентация", Icons.Default.RotateRight),
     TRANSFORM("Трансформ.", Icons.Default.Transform),
-    SPLASH("Цв. пятно", Icons.Default.FormatColorFill),
     DRAW("Рисовать", Icons.Default.Edit),
     TEXT("Текст", Icons.Default.Title)
 }
+
+data class EditorLayer(
+    val id: Long,
+    val name: String,
+    val bitmap: Bitmap,
+    val visible: Boolean = true
+)
 
 @Composable
 fun EditorScreen(
@@ -99,9 +105,14 @@ fun EditorScreen(
     onBack: () -> Unit,
     onSave: (Bitmap) -> Unit
 ) {
+    val layers = remember { mutableStateListOf(EditorLayer(1L, "Слой 1", initialBitmap)) }
+    var activeLayerIndex by remember { mutableIntStateOf(0) }
+    var showLayersDialog by remember { mutableStateOf(false) }
+    var nextLayerId by remember { mutableLongStateOf(2L) }
+
     val history = remember { mutableStateListOf(initialBitmap) }
     var historyIndex by remember { mutableIntStateOf(0) }
-    val currentBitmap = history[historyIndex]
+    val currentBitmap = layers.getOrNull(activeLayerIndex)?.bitmap ?: history[historyIndex]
 
     var activeTool by remember { mutableStateOf<AviaryTool?>(null) }
 
@@ -148,13 +159,12 @@ fun EditorScreen(
     // Vignette
     var vignetteIntensity by remember { mutableFloatStateOf(0.45f) }
 
-    // Draw & Color Splash
+    // Draw
     val drawStrokes = remember { mutableStateListOf<DrawStroke>() }
     val currentStrokePoints = remember { mutableStateListOf<PointF>() }
     var brushColor by remember { mutableStateOf(Color.Black) }
     var brushWidthPx by remember { mutableFloatStateOf(24f) }
     var drawEraser by remember { mutableStateOf(false) }
-    var splashEraser by remember { mutableStateOf(false) }
 
     // ibisPaint X style canvas zoom / pan / rotate
     var canvasScale by remember { mutableFloatStateOf(1f) }
@@ -218,6 +228,9 @@ fun EditorScreen(
         }
         history.add(bmp)
         historyIndex = history.lastIndex
+        if (activeLayerIndex in layers.indices) {
+            layers[activeLayerIndex] = layers[activeLayerIndex].copy(bitmap = bmp)
+        }
     }
 
     fun resetToolState() {
@@ -233,7 +246,7 @@ fun EditorScreen(
         transformTab = -1; straightenDeg = 0f; skewX = 0f; skewY = 0f
         cropPreset = "Польз."; cropLeft = 0.1f; cropTop = 0.1f; cropRight = 0.9f; cropBottom = 0.9f
         vignetteIntensity = 0.45f
-        drawStrokes.clear(); currentStrokePoints.clear(); drawEraser = false; splashEraser = false
+        drawStrokes.clear(); currentStrokePoints.clear(); drawEraser = false
         canvasScale = 1f; canvasRotation = 0f; canvasPan = Offset.Zero
         pendingSticker = null
         pendingText = "Photify"; textXRatio = 0.5f; textYRatio = 0.5f; textScale = 1f
@@ -330,9 +343,96 @@ fun EditorScreen(
             AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(previewSource, rotationDeg, flipH, flipV)
             AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(previewSource, straightenDeg, skewX, skewY)
             AviaryTool.FOCUS -> ImageProcessor.applyTiltFocus(previewSource, focusRadial, focusCx, focusCy, focusRadius)
-            AviaryTool.SPLASH -> ImageProcessor.applyColorSplash(previewSource, drawStrokes)
             else -> currentBitmap
         }
+    }
+
+    if (showLayersDialog) {
+        val countText = if (layers.size > 100) "∞" else layers.size.toString()
+        AlertDialog(
+            onDismissRequest = { showLayersDialog = false },
+            containerColor = AviaryColors.SurfaceDark,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Слои ($countText)", color = AviaryColors.TextPrimary, fontSize = 18.sp)
+                    TextButton(onClick = {
+                        val num = nextLayerId++
+                        val base = currentBitmap.copy(Bitmap.Config.ARGB_8888, true)
+                        layers.add(EditorLayer(num, "Слой $num", base, visible = true))
+                        activeLayerIndex = layers.lastIndex
+                    }) {
+                        Text("+ Добавить", color = AviaryColors.CoralRed, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    layers.forEachIndexed { idx, layer ->
+                        val isActive = idx == activeLayerIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isActive) AviaryColors.CoralRed.copy(alpha = 0.25f) else AviaryColors.SurfaceElevated)
+                                .clickable {
+                                    activeLayerIndex = idx
+                                    showLayersDialog = false
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = layer.name,
+                                color = Color.White,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { layers[idx] = layer.copy(visible = !layer.visible) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = "Видимость",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            if (layers.size > 1) {
+                                IconButton(
+                                    onClick = {
+                                        layers.removeAt(idx)
+                                        if (activeLayerIndex >= layers.size) {
+                                            activeLayerIndex = layers.lastIndex
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Удалить",
+                                        tint = AviaryColors.CoralRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLayersDialog = false }) {
+                    Text("Закрыть", color = Color.White)
+                }
+            }
+        )
     }
 
     // Dialog for Text input
@@ -403,8 +503,38 @@ fun EditorScreen(
             )
 
             if (activeTool == null) {
+                val layerBadge = if (layers.size > 100) "∞" else "${activeLayerIndex + 1}"
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(AviaryColors.SurfaceElevated)
+                        .clickable { showLayersDialog = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Layers,
+                        contentDescription = "Слои",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Слой $layerBadge",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 IconButton(
-                    onClick = { if (historyIndex > 0) historyIndex-- },
+                    onClick = {
+                        if (historyIndex > 0) {
+                            historyIndex--
+                            if (activeLayerIndex in layers.indices) {
+                                layers[activeLayerIndex] = layers[activeLayerIndex].copy(bitmap = history[historyIndex])
+                            }
+                        }
+                    },
                     enabled = historyIndex > 0
                 ) {
                     Icon(
@@ -414,7 +544,14 @@ fun EditorScreen(
                     )
                 }
                 IconButton(
-                    onClick = { if (historyIndex < history.lastIndex) historyIndex++ },
+                    onClick = {
+                        if (historyIndex < history.lastIndex) {
+                            historyIndex++
+                            if (activeLayerIndex in layers.indices) {
+                                layers[activeLayerIndex] = layers[activeLayerIndex].copy(bitmap = history[historyIndex])
+                            }
+                        }
+                    },
                     enabled = historyIndex < history.lastIndex
                 ) {
                     Icon(
@@ -457,7 +594,6 @@ fun EditorScreen(
                             AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(currentBitmap, vignetteIntensity)
                             AviaryTool.CROP -> ImageProcessor.applyCrop(currentBitmap, cropLeft, cropTop, cropRight, cropBottom)
                             AviaryTool.DRAW -> ImageProcessor.applyDrawStrokes(currentBitmap, drawStrokes)
-                            AviaryTool.SPLASH -> ImageProcessor.applyColorSplash(currentBitmap, drawStrokes)
                             AviaryTool.STICKERS -> pendingSticker?.let { ImageProcessor.applyStickers(currentBitmap, listOf(it)) } ?: currentBitmap
                             AviaryTool.TEXT -> if (pendingText.isNotBlank()) {
                                 ImageProcessor.applyTextOverlays(
@@ -533,13 +669,13 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Draw & Color Splash interactive canvas (1-finger draw, 2-finger zoom/pan/rotate!)
-                if (activeTool == AviaryTool.DRAW || activeTool == AviaryTool.SPLASH) {
+                // Draw interactive canvas (1-finger draw, 2-finger zoom/pan/rotate!)
+                if (activeTool == AviaryTool.DRAW) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                            .pointerInput(brushColor, brushWidthPx, drawEraser, splashEraser, activeTool) {
+                            .pointerInput(brushColor, brushWidthPx, drawEraser) {
                                 awaitEachGesture {
                                     val firstDown = awaitFirstDown(requireUnconsumed = false)
                                     var isMultiTouch = false
@@ -580,56 +716,47 @@ fun EditorScreen(
                                         }
                                     }
                                     if (!isMultiTouch && (moved || currentStrokePoints.isNotEmpty()) && currentStrokePoints.isNotEmpty()) {
-                                        if (activeTool == AviaryTool.SPLASH && splashEraser) {
-                                            val last = currentStrokePoints.last()
-                                            drawStrokes.removeAll { s ->
-                                                s.points.any { p -> abs(p.x - last.x) < 0.08f && abs(p.y - last.y) < 0.08f }
-                                            }
-                                        } else {
-                                            drawStrokes.add(
-                                                DrawStroke(
-                                                    points = currentStrokePoints.toList(),
-                                                    color = brushColor.toArgb(),
-                                                    strokeWidthPx = brushWidthPx,
-                                                    isEraser = (activeTool == AviaryTool.DRAW && drawEraser)
-                                                )
+                                        drawStrokes.add(
+                                            DrawStroke(
+                                                points = currentStrokePoints.toList(),
+                                                color = brushColor.toArgb(),
+                                                strokeWidthPx = brushWidthPx,
+                                                isEraser = drawEraser
                                             )
-                                        }
+                                        )
                                         currentStrokePoints.clear()
                                     }
                                 }
                             }
                     ) {
-                        if (activeTool == AviaryTool.DRAW) {
-                            val imgToScreenScale = size.width / currentBitmap.width.coerceAtLeast(1).toFloat()
-                            fun drawPathList(points: List<PointF>, c: Color, widthPx: Float, eraser: Boolean) {
-                                if (points.isEmpty()) return
-                                val strokeWidth = (widthPx * imgToScreenScale).coerceAtLeast(2f)
-                                val blend = if (eraser) BlendMode.Clear else BlendMode.SrcOver
-                                val drawCol = if (eraser) Color.Black else c
-                                if (points.size == 1) {
-                                    drawCircle(
-                                        color = drawCol,
-                                        radius = strokeWidth / 2f,
-                                        center = Offset(points[0].x * size.width, points[0].y * size.height),
-                                        blendMode = blend
-                                    )
-                                    return
-                                }
-                                val path = Path().apply {
-                                    moveTo(points[0].x * size.width, points[0].y * size.height)
-                                    for (i in 1 until points.size) lineTo(points[i].x * size.width, points[i].y * size.height)
-                                }
-                                drawPath(
-                                    path = path,
+                        val imgToScreenScale = size.width / currentBitmap.width.coerceAtLeast(1).toFloat()
+                        fun drawPathList(points: List<PointF>, c: Color, widthPx: Float, eraser: Boolean) {
+                            if (points.isEmpty()) return
+                            val strokeWidth = (widthPx * imgToScreenScale).coerceAtLeast(2f)
+                            val blend = if (eraser) BlendMode.Clear else BlendMode.SrcOver
+                            val drawCol = if (eraser) Color.Black else c
+                            if (points.size == 1) {
+                                drawCircle(
                                     color = drawCol,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                    radius = strokeWidth / 2f,
+                                    center = Offset(points[0].x * size.width, points[0].y * size.height),
                                     blendMode = blend
                                 )
+                                return
                             }
-                            drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthPx, it.isEraser) }
-                            drawPathList(currentStrokePoints, brushColor, brushWidthPx, drawEraser)
+                            val path = Path().apply {
+                                moveTo(points[0].x * size.width, points[0].y * size.height)
+                                for (i in 1 until points.size) lineTo(points[i].x * size.width, points[i].y * size.height)
+                            }
+                            drawPath(
+                                path = path,
+                                color = drawCol,
+                                style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                blendMode = blend
+                            )
                         }
+                        drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthPx, it.isEraser) }
+                        drawPathList(currentStrokePoints, brushColor, brushWidthPx, drawEraser)
                     }
                 }
 
@@ -1007,11 +1134,6 @@ fun EditorScreen(
                             skewY = skewY, onSkewY = { skewY = it },
                             onCloseSub = { transformTab = -1 }
                         )
-                        AviaryTool.SPLASH -> SplashPanel(
-                            eraser = splashEraser,
-                            onEraserChange = { splashEraser = it },
-                            onClear = { drawStrokes.clear() }
-                        )
                         AviaryTool.DRAW -> DrawPanel(
                             selectedColor = brushColor,
                             onColorChange = { brushColor = it; drawEraser = false },
@@ -1378,15 +1500,6 @@ private fun TransformPanel(
             OrientCircleBtn("Выпрямить", Icons.Default.Straighten) { onTabSelect(1) }
             OrientCircleBtn("Вертикаль", Icons.Default.ViewStream) { onTabSelect(2) }
         }
-    }
-}
-
-@Composable
-private fun SplashPanel(eraser: Boolean, onEraserChange: (Boolean) -> Unit, onClear: () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        FocusBtn("Восстано...", Icons.Default.Brush, !eraser) { onEraserChange(false) }
-        FocusBtn("Ластик", Icons.Default.AutoFixOff, eraser) { onEraserChange(true) }
-        OrientCircleBtn("Сброс", Icons.Default.Refresh, onClear)
     }
 }
 
