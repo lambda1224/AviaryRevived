@@ -2,7 +2,11 @@ package com.aviary.revived.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.graphics.Typeface
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,7 +19,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,19 +44,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -57,6 +71,7 @@ import com.aviary.revived.engine.*
 import com.aviary.revived.ui.theme.AviaryColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -75,8 +90,7 @@ enum class AviaryTool(val title: String, val icon: ImageVector) {
     TRANSFORM("Трансформ.", Icons.Default.Transform),
     SPLASH("Цв. пятно", Icons.Default.FormatColorFill),
     DRAW("Рисовать", Icons.Default.Edit),
-    TEXT("Текст", Icons.Default.Title),
-    MEME("Мем", Icons.Default.Pets)
+    TEXT("Текст", Icons.Default.Title)
 }
 
 @Composable
@@ -138,13 +152,55 @@ fun EditorScreen(
     val drawStrokes = remember { mutableStateListOf<DrawStroke>() }
     val currentStrokePoints = remember { mutableStateListOf<PointF>() }
     var brushColor by remember { mutableStateOf(Color.Black) }
-    var brushSizeRatio by remember { mutableFloatStateOf(0.018f) }
+    var brushWidthPx by remember { mutableFloatStateOf(24f) }
+    var drawEraser by remember { mutableStateOf(false) }
     var splashEraser by remember { mutableStateOf(false) }
+
+    // ibisPaint X style canvas zoom / pan / rotate
+    var canvasScale by remember { mutableFloatStateOf(1f) }
+    var canvasRotation by remember { mutableFloatStateOf(0f) }
+    var canvasPan by remember { mutableStateOf(Offset.Zero) }
 
     // Stickers
     var pendingSticker by remember { mutableStateOf<StickerItem?>(null) }
 
-    // Text
+    // Text & Custom Fonts
+    val context = LocalContext.current
+    val customFontsDir = remember { File(context.filesDir, "custom_fonts").apply { mkdirs() } }
+    val customFonts = remember {
+        mutableStateListOf<Pair<String, File>>().apply {
+            customFontsDir.listFiles()?.sortedBy { it.name }?.forEach { f ->
+                add(f.nameWithoutExtension to f)
+            }
+        }
+    }
+    var selectedCustomFontPath by remember { mutableStateOf<String?>(null) }
+    var showFontRow by remember { mutableStateOf(false) }
+
+    val fontPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "font_${System.currentTimeMillis()}.ttf"
+                val safeName = if (displayName.endsWith(".ttf", true) || displayName.endsWith(".otf", true)) displayName else "$displayName.ttf"
+                val dest = File(customFontsDir, safeName)
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                // Verify valid font
+                Typeface.createFromFile(dest)
+                if (customFonts.none { it.second.absolutePath == dest.absolutePath }) {
+                    customFonts.add(dest.nameWithoutExtension to dest)
+                }
+                selectedCustomFontPath = dest.absolutePath
+                Toast.makeText(context, "Шрифт ${dest.nameWithoutExtension} добавлен!", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(context, "Не удалось загрузить шрифт (.ttf/.otf)", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     var pendingText by remember { mutableStateOf("Photify") }
     var pendingTextColor by remember { mutableStateOf(Color.Black) }
     var textXRatio by remember { mutableFloatStateOf(0.5f) }
@@ -155,11 +211,6 @@ fun EditorScreen(
     var textFontIdx by remember { mutableIntStateOf(0) }
     var showTextColorRow by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
-
-    // Meme
-    var memeTop by remember { mutableStateOf("") }
-    var memeBottom by remember { mutableStateOf("") }
-    var editingMemeTop by remember { mutableStateOf<Boolean?>(null) }
 
     fun pushBitmap(bmp: Bitmap) {
         while (history.size - 1 > historyIndex) {
@@ -182,11 +233,12 @@ fun EditorScreen(
         transformTab = -1; straightenDeg = 0f; skewX = 0f; skewY = 0f
         cropPreset = "Польз."; cropLeft = 0.1f; cropTop = 0.1f; cropRight = 0.9f; cropBottom = 0.9f
         vignetteIntensity = 0.45f
-        drawStrokes.clear(); currentStrokePoints.clear(); splashEraser = false
+        drawStrokes.clear(); currentStrokePoints.clear(); drawEraser = false; splashEraser = false
+        canvasScale = 1f; canvasRotation = 0f; canvasPan = Offset.Zero
         pendingSticker = null
         pendingText = "Photify"; textXRatio = 0.5f; textYRatio = 0.5f; textScale = 1f
         textRotation = 0f; textHasBg = false; textFontIdx = 0; showTextColorRow = false
-        memeTop = ""; memeBottom = ""; editingMemeTop = null
+        showFontRow = false
     }
 
     val toolTrayState = rememberLazyListState()
@@ -264,7 +316,7 @@ fun EditorScreen(
     val previewBitmap = remember(
         previewSource, currentBitmap, activeTool, enhanceMode, selectedFilterId, selectedFrame,
         selectedOverlay, rotationDeg, flipH, flipV, straightenDeg, skewX, skewY,
-        focusRadial, focusCx, focusCy, focusRadius, memeTop, memeBottom,
+        focusRadial, focusCx, focusCy, focusRadius,
         drawStrokes.size
     ) {
         when (activeTool) {
@@ -279,12 +331,11 @@ fun EditorScreen(
             AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(previewSource, straightenDeg, skewX, skewY)
             AviaryTool.FOCUS -> ImageProcessor.applyTiltFocus(previewSource, focusRadial, focusCx, focusCy, focusRadius)
             AviaryTool.SPLASH -> ImageProcessor.applyColorSplash(previewSource, drawStrokes)
-            AviaryTool.MEME -> ImageProcessor.applyMemeText(previewSource, memeTop, memeBottom)
             else -> currentBitmap
         }
     }
 
-    // Dialogs for Text and Meme input
+    // Dialog for Text input
     if (showTextDialog) {
         var draft by remember { mutableStateOf(pendingText) }
         AlertDialog(
@@ -306,33 +357,6 @@ fun EditorScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showTextDialog = false }) {
-                    Text("Отмена", color = AviaryColors.TextSecondary)
-                }
-            }
-        )
-    }
-
-    editingMemeTop?.let { isTop ->
-        var draft by remember { mutableStateOf(if (isTop) memeTop else memeBottom) }
-        AlertDialog(
-            onDismissRequest = { editingMemeTop = null },
-            containerColor = AviaryColors.SurfaceDark,
-            title = { Text(if (isTop) "Верхний текст" else "Нижний текст", color = AviaryColors.TextPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (isTop) memeTop = draft else memeBottom = draft
-                    editingMemeTop = null
-                }) { Text("ОК", color = AviaryColors.CoralRed) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingMemeTop = null }) {
                     Text("Отмена", color = AviaryColors.TextSecondary)
                 }
             }
@@ -448,12 +472,12 @@ fun EditorScreen(
                                             scale = textScale,
                                             rotationDeg = textRotation,
                                             hasBackground = textHasBg,
-                                            fontIndex = textFontIdx
+                                            fontIndex = textFontIdx,
+                                            customFontPath = selectedCustomFontPath
                                         )
                                     )
                                 )
                             } else currentBitmap
-                            AviaryTool.MEME -> ImageProcessor.applyMemeText(currentBitmap, memeTop, memeBottom)
                         }
                         pushBitmap(result)
                         resetToolState()
@@ -465,12 +489,24 @@ fun EditorScreen(
             }
         }
 
-        // Center Image Canvas
+        // Center Image Canvas (supports ibisPaint X style 2-finger zoom, pan, and rotate!)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(AviaryColors.Background)
+                .clip(RoundedCornerShape(0.dp))
+                .then(
+                    if (activeTool == null) {
+                        Modifier.pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, rotation ->
+                                canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
+                                canvasRotation = (canvasRotation + rotation) % 360f
+                                canvasPan += pan
+                            }
+                        }
+                    } else Modifier
+                )
                 .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -480,6 +516,13 @@ fun EditorScreen(
             Box(
                 modifier = Modifier
                     .aspectRatio(aspect, matchHeightConstraintsFirst = aspect < 1f)
+                    .graphicsLayer {
+                        scaleX = canvasScale
+                        scaleY = canvasScale
+                        rotationZ = canvasRotation
+                        translationX = canvasPan.x
+                        translationY = canvasPan.y
+                    }
                     .onSizeChanged { canvasSize = it }
             ) {
                 Image(
@@ -490,60 +533,87 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Draw & Color Splash interactive canvas (zero-lag mutableStateList + Round caps)
+                // Draw & Color Splash interactive canvas (1-finger draw, 2-finger zoom/pan/rotate!)
                 if (activeTool == AviaryTool.DRAW || activeTool == AviaryTool.SPLASH) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .pointerInput(brushColor, brushSizeRatio, splashEraser, activeTool) {
-                                detectDragGestures(
-                                    onDragStart = { offset ->
-                                        currentStrokePoints.clear()
-                                        currentStrokePoints.add(
-                                            PointF(
-                                                (offset.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                                (offset.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                            )
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .pointerInput(brushColor, brushWidthPx, drawEraser, splashEraser, activeTool) {
+                                awaitEachGesture {
+                                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                                    var isMultiTouch = false
+                                    var moved = false
+                                    currentStrokePoints.clear()
+                                    currentStrokePoints.add(
+                                        PointF(
+                                            (firstDown.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                            (firstDown.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
                                         )
-                                    },
-                                    onDrag = { change, _ ->
-                                        change.consume()
-                                        currentStrokePoints.add(
-                                            PointF(
-                                                (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
-                                                (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                                            )
-                                        )
-                                    },
-                                    onDragEnd = {
-                                        if (currentStrokePoints.isNotEmpty()) {
-                                            if (activeTool == AviaryTool.SPLASH && splashEraser) {
-                                                val last = currentStrokePoints.last()
-                                                drawStrokes.removeAll { s ->
-                                                    s.points.any { p -> abs(p.x - last.x) < 0.08f && abs(p.y - last.y) < 0.08f }
-                                                }
-                                            } else {
-                                                drawStrokes.add(
-                                                    DrawStroke(
-                                                        points = currentStrokePoints.toList(),
-                                                        color = brushColor.toArgb(),
-                                                        strokeWidthRatio = brushSizeRatio
-                                                    )
-                                                )
+                                    )
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.isEmpty()) break
+                                        if (pressed.size >= 2) {
+                                            if (!isMultiTouch) {
+                                                isMultiTouch = true
+                                                currentStrokePoints.clear()
                                             }
-                                            currentStrokePoints.clear()
+                                            val zoom = event.calculateZoom()
+                                            val pan = event.calculatePan()
+                                            val rot = event.calculateRotation()
+                                            canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
+                                            canvasRotation = (canvasRotation + rot) % 360f
+                                            canvasPan += pan
+                                            event.changes.forEach { it.consume() }
+                                        } else if (!isMultiTouch) {
+                                            val change = pressed.first()
+                                            moved = true
+                                            change.consume()
+                                            currentStrokePoints.add(
+                                                PointF(
+                                                    (change.position.x / canvasSize.width.coerceAtLeast(1)).coerceIn(0f, 1f),
+                                                    (change.position.y / canvasSize.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                                )
+                                            )
                                         }
                                     }
-                                )
+                                    if (!isMultiTouch && (moved || currentStrokePoints.isNotEmpty()) && currentStrokePoints.isNotEmpty()) {
+                                        if (activeTool == AviaryTool.SPLASH && splashEraser) {
+                                            val last = currentStrokePoints.last()
+                                            drawStrokes.removeAll { s ->
+                                                s.points.any { p -> abs(p.x - last.x) < 0.08f && abs(p.y - last.y) < 0.08f }
+                                            }
+                                        } else {
+                                            drawStrokes.add(
+                                                DrawStroke(
+                                                    points = currentStrokePoints.toList(),
+                                                    color = brushColor.toArgb(),
+                                                    strokeWidthPx = brushWidthPx,
+                                                    isEraser = (activeTool == AviaryTool.DRAW && drawEraser)
+                                                )
+                                            )
+                                        }
+                                        currentStrokePoints.clear()
+                                    }
+                                }
                             }
                     ) {
                         if (activeTool == AviaryTool.DRAW) {
-                            val minDim = size.minDimension
-                            fun drawPathList(points: List<PointF>, c: Color, wRatio: Float) {
+                            val imgToScreenScale = size.width / currentBitmap.width.coerceAtLeast(1).toFloat()
+                            fun drawPathList(points: List<PointF>, c: Color, widthPx: Float, eraser: Boolean) {
                                 if (points.isEmpty()) return
-                                val strokeWidth = (wRatio * minDim).coerceAtLeast(4f)
+                                val strokeWidth = (widthPx * imgToScreenScale).coerceAtLeast(2f)
+                                val blend = if (eraser) BlendMode.Clear else BlendMode.SrcOver
+                                val drawCol = if (eraser) Color.Black else c
                                 if (points.size == 1) {
-                                    drawCircle(c, radius = strokeWidth / 2f, center = Offset(points[0].x * size.width, points[0].y * size.height))
+                                    drawCircle(
+                                        color = drawCol,
+                                        radius = strokeWidth / 2f,
+                                        center = Offset(points[0].x * size.width, points[0].y * size.height),
+                                        blendMode = blend
+                                    )
                                     return
                                 }
                                 val path = Path().apply {
@@ -552,12 +622,13 @@ fun EditorScreen(
                                 }
                                 drawPath(
                                     path = path,
-                                    color = c,
-                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    color = drawCol,
+                                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                    blendMode = blend
                                 )
                             }
-                            drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthRatio) }
-                            drawPathList(currentStrokePoints, brushColor, brushSizeRatio)
+                            drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthPx, it.isEraser) }
+                            drawPathList(currentStrokePoints, brushColor, brushWidthPx, drawEraser)
                         }
                     }
                 }
@@ -636,13 +707,23 @@ fun EditorScreen(
                     }
                 }
 
-                // Interactive Text Overlay (with top-left X, bottom-right resize/rotate handle, bg & font!)
+                // Interactive Text Overlay (with top-left X, bottom-right resize/rotate handle, bg & custom font!)
                 if (activeTool == AviaryTool.TEXT && pendingText.isNotBlank()) {
                     var textBoxSize by remember { mutableStateOf(IntSize.Zero) }
-                    val fontFamily = when (textFontIdx % 3) {
-                        1 -> FontFamily.Serif
-                        2 -> FontFamily.Monospace
-                        else -> FontFamily.SansSerif
+                    val fontFamily = remember(selectedCustomFontPath, textFontIdx) {
+                        val custom = selectedCustomFontPath?.let { p ->
+                            try {
+                                val f = File(p)
+                                if (f.exists()) FontFamily(Typeface.createFromFile(f)) else null
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        custom ?: when (textFontIdx % 3) {
+                            1 -> FontFamily.Serif
+                            2 -> FontFamily.Monospace
+                            else -> FontFamily.SansSerif
+                        }
                     }
                     val bgPill = if (!textHasBg) Color.Transparent
                     else if (pendingTextColor == Color.Black) Color.White.copy(alpha = 0.8f)
@@ -793,6 +874,28 @@ fun EditorScreen(
                     }
                 }
             }
+
+            // Reset zoom/rotation chip (ibisPaint X convenience)
+            if (abs(canvasScale - 1f) > 0.05f || abs(canvasRotation) > 1f || canvasPan != Offset.Zero) {
+                Surface(
+                    color = Color(0xBB263238),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .clickable {
+                            canvasScale = 1f
+                            canvasRotation = 0f
+                            canvasPan = Offset.Zero
+                        }
+                ) {
+                    Text(
+                        text = "${(canvasScale * 100).roundToInt()}% • Сброс",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
         }
 
         // Bottom Tool Tray or Active Tool Panel (smooth slide + fade)
@@ -911,24 +1014,34 @@ fun EditorScreen(
                         )
                         AviaryTool.DRAW -> DrawPanel(
                             selectedColor = brushColor,
-                            onColorChange = { brushColor = it },
-                            brushSize = brushSizeRatio,
-                            onBrushSize = { brushSizeRatio = it },
+                            onColorChange = { brushColor = it; drawEraser = false },
+                            brushWidthPx = brushWidthPx,
+                            onBrushWidth = { brushWidthPx = it },
+                            isEraser = drawEraser,
+                            onToggleEraser = { drawEraser = it },
                             onClear = { drawStrokes.clear() }
                         )
                         AviaryTool.TEXT -> TextPanel(
                             color = pendingTextColor,
                             hasBg = textHasBg,
                             showColors = showTextColorRow,
+                            showFonts = showFontRow,
+                            selectedFontIdx = textFontIdx,
+                            selectedCustomFontPath = selectedCustomFontPath,
+                            customFonts = customFonts,
                             onColorChange = { pendingTextColor = it },
                             onToggleBg = { textHasBg = !textHasBg },
-                            onCycleFont = { textFontIdx = (textFontIdx + 1) % 3 },
-                            onToggleColors = { showTextColorRow = !showTextColorRow },
+                            onToggleFonts = { showFontRow = !showFontRow; if (showFontRow) showTextColorRow = false },
+                            onSelectBuiltInFont = { idx ->
+                                selectedCustomFontPath = null
+                                textFontIdx = idx
+                            },
+                            onSelectCustomFont = { path -> selectedCustomFontPath = path },
+                            onImportFont = {
+                                fontPickerLauncher.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-otf", "*/*"))
+                            },
+                            onToggleColors = { showTextColorRow = !showTextColorRow; if (showTextColorRow) showFontRow = false },
                             onEditText = { showTextDialog = true }
-                        )
-                        AviaryTool.MEME -> MemePanel(
-                            onEditTop = { editingMemeTop = true },
-                            onEditBottom = { editingMemeTop = false }
                         )
                     }
                 }
@@ -1281,42 +1394,69 @@ private fun SplashPanel(eraser: Boolean, onEraserChange: (Boolean) -> Unit, onCl
 private fun DrawPanel(
     selectedColor: Color,
     onColorChange: (Color) -> Unit,
-    brushSize: Float,
-    onBrushSize: (Float) -> Unit,
+    brushWidthPx: Float,
+    onBrushWidth: (Float) -> Unit,
+    isEraser: Boolean,
+    onToggleEraser: (Boolean) -> Unit,
     onClear: () -> Unit
 ) {
-    val sizes = listOf(0.006f, 0.012f, 0.018f, 0.028f, 0.042f)
     val colors = listOf(
         Color(0xFF9CCC65), Color(0xFF64B5F6), Color(0xFF455A64), Color.Black,
         Color.White, Color(0xFFEF5350), Color(0xFFFFCA28), Color(0xFFAB47BC)
     )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            sizes.forEachIndexed { idx, sz ->
-                val isSel = abs(brushSize - sz) < 0.003f
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .border(if (isSel) 2.dp else 0.dp, if (isSel) AviaryColors.CoralRed else Color.Transparent, CircleShape)
-                        .clickable { onBrushSize(sz) },
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (!isEraser) AviaryColors.CoralRed else Color(0xFF37474F))
+                        .clickable { onToggleEraser(false) }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size((6 + idx * 4).dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF90A4AE))
-                    )
+                    Text("Кисть", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (isEraser) AviaryColors.CoralRed else Color(0xFF37474F))
+                        .clickable { onToggleEraser(true) }
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text("Стёрка", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             TextButton(onClick = onClear) {
                 Text("Очистить", color = AviaryColors.CoralRed, fontSize = 12.sp)
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Slider(
+                value = brushWidthPx,
+                onValueChange = onBrushWidth,
+                valueRange = 1f..1000f,
+                colors = SliderDefaults.colors(
+                    thumbColor = AviaryColors.CoralRed,
+                    activeTrackColor = AviaryColors.CoralRed,
+                    inactiveTrackColor = Color(0xFF455A64)
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "${brushWidthPx.roundToInt()} px",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(56.dp)
+            )
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(colors) { c ->
@@ -1326,8 +1466,8 @@ private fun DrawPanel(
                         .clip(CircleShape)
                         .background(c)
                         .border(
-                            width = if (c == selectedColor) 2.5.dp else 1.dp,
-                            color = if (c == selectedColor) AviaryColors.CoralRed else AviaryColors.Divider,
+                            width = if (!isEraser && c == selectedColor) 2.5.dp else 1.dp,
+                            color = if (!isEraser && c == selectedColor) AviaryColors.CoralRed else AviaryColors.Divider,
                             shape = CircleShape
                         )
                         .clickable { onColorChange(c) }
@@ -1342,13 +1482,21 @@ private fun TextPanel(
     color: Color,
     hasBg: Boolean,
     showColors: Boolean,
+    showFonts: Boolean,
+    selectedFontIdx: Int,
+    selectedCustomFontPath: String?,
+    customFonts: List<Pair<String, File>>,
     onColorChange: (Color) -> Unit,
     onToggleBg: () -> Unit,
-    onCycleFont: () -> Unit,
+    onToggleFonts: () -> Unit,
+    onSelectBuiltInFont: (Int) -> Unit,
+    onSelectCustomFont: (String) -> Unit,
+    onImportFont: () -> Unit,
     onToggleColors: () -> Unit,
     onEditText: () -> Unit
 ) {
     val colors = listOf(Color.Black, Color.White, AviaryColors.CoralRed, AviaryColors.HoloBlue, Color(0xFFFFCA28), Color(0xFF66BB6A))
+    val builtIn = listOf("Sans", "Serif", "Mono")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (showColors) {
             Row(
@@ -1367,6 +1515,45 @@ private fun TextPanel(
                 }
             }
         }
+        if (showFonts) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(builtIn.size) { idx ->
+                    val isSel = selectedCustomFontPath == null && selectedFontIdx == idx
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSel) AviaryColors.CoralRed else Color(0xFF37474F))
+                            .clickable { onSelectBuiltInFont(idx) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(builtIn[idx], color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                items(customFonts, key = { it.second.absolutePath }) { (name, file) ->
+                    val isSel = selectedCustomFontPath == file.absolutePath
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isSel) AviaryColors.CoralRed else Color(0xFF37474F))
+                            .clickable { onSelectCustomFont(file.absolutePath) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(name, color = Color.White, fontSize = 12.sp)
+                    }
+                }
+                item {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, AviaryColors.HoloBlue, RoundedCornerShape(16.dp))
+                            .clickable { onImportFont() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("+ Свой шрифт", color = AviaryColors.HoloBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1374,7 +1561,7 @@ private fun TextPanel(
         ) {
             OrientCircleBtn("Изменить", Icons.Default.TextFields, onEditText)
             FocusBtn("Фон", Icons.Default.FormatColorText, hasBg, onToggleBg)
-            OrientCircleBtn("Шрифт", Icons.Default.Title, onCycleFont)
+            FocusBtn("Шрифт", Icons.Default.Title, showFonts, onToggleFonts)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable(onClick = onToggleColors)
@@ -1389,26 +1576,6 @@ private fun TextPanel(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text("Цвет", color = AviaryColors.TextSecondary, fontSize = 11.sp)
             }
-        }
-    }
-}
-
-@Composable
-private fun MemePanel(onEditTop: () -> Unit, onEditBottom: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-            onClick = onEditTop,
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Изменить верхний текст", color = Color.White, fontSize = 13.sp)
-        }
-        OutlinedButton(
-            onClick = onEditBottom,
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("Изменить нижний текст", color = Color.White, fontSize = 13.sp)
         }
     }
 }
