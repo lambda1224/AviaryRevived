@@ -228,14 +228,28 @@ object ImageProcessor {
         return applyColorAdjustments(source, brightness = 0f, contrast = c.coerceIn(0.6f, 1.5f), saturation = 1f, warmth = 0f)
     }
 
-    fun applyTransform(source: Bitmap, straightenDeg: Float, skewX: Float, skewY: Float): Bitmap {
-        val matrix = Matrix()
+    fun applyTransform(source: Bitmap, roll: Float, yaw: Float, pitch: Float): Bitmap {
+        if (roll == 0f && yaw == 0f && pitch == 0f) return source
         val cx = source.width / 2f
         val cy = source.height / 2f
-        matrix.postRotate(straightenDeg, cx, cy)
-        matrix.postSkew(skewX * 0.008f, skewY * 0.008f, cx, cy)
-        val scale = 1f + kotlin.math.abs(straightenDeg) * 0.015f + (kotlin.math.abs(skewX) + kotlin.math.abs(skewY)) * 0.005f
-        matrix.postScale(scale, scale, cx, cy)
+        val distance = 1.5 * max(source.width, source.height)
+        val y = Math.toRadians(yaw.toDouble())
+        val x = Math.toRadians(pitch.toDouble())
+        val z = Math.toRadians(roll.toDouble())
+        val corners = floatArrayOf(0f, 0f, 2 * cx, 0f, 2 * cx, 2 * cy, 0f, 2 * cy)
+        val projected = FloatArray(8)
+        for (i in corners.indices step 2) {
+            val u = corners[i] - cx
+            val v = corners[i + 1] - cy
+            val horizontal = u * Math.cos(y) + v * Math.sin(x) * Math.sin(y)
+            val vertical = v * Math.cos(x)
+            val depth = -u * Math.sin(y) + v * Math.sin(x) * Math.cos(y)
+            val scale = distance / (distance - depth)
+            projected[i] = cx + ((horizontal * Math.cos(z) - vertical * Math.sin(z)) * scale).toFloat()
+            projected[i + 1] = cy + ((horizontal * Math.sin(z) + vertical * Math.cos(z)) * scale).toFloat()
+        }
+        val matrix = Matrix()
+        if (!matrix.setPolyToPoly(corners, 0, projected, 0, 4)) return source
         val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(source, matrix, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))

@@ -154,10 +154,10 @@ fun EditorScreen(
     var rotationDeg by remember { mutableIntStateOf(0) }
     var flipH by remember { mutableStateOf(false) }
     var flipV by remember { mutableStateOf(false) }
-    var transformTab by remember { mutableIntStateOf(-1) } // 0=Horiz, 1=Straighten, 2=Vert
-    var straightenDeg by remember { mutableFloatStateOf(0f) }
-    var skewX by remember { mutableFloatStateOf(0f) }
-    var skewY by remember { mutableFloatStateOf(0f) }
+    var transformTab by remember { mutableIntStateOf(-1) }
+    var roll by remember { mutableFloatStateOf(0f) }
+    var yaw by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(0f) }
 
     // Interactive Crop box
     var cropPreset by remember { mutableStateOf("Польз.") }
@@ -275,7 +275,7 @@ fun EditorScreen(
         sharpness = 0f
         focusRadial = true; focusCx = 0.5f; focusCy = 0.5f; focusRadius = 0.28f
         rotationDeg = 0; flipH = false; flipV = false
-        transformTab = -1; straightenDeg = 0f; skewX = 0f; skewY = 0f
+        transformTab = -1; roll = 0f; yaw = 0f; pitch = 0f
         cropPreset = "Польз."; cropLeft = 0.1f; cropTop = 0.1f; cropRight = 0.9f; cropBottom = 0.9f
         vignetteIntensity = 0.45f
         drawStrokes.clear(); currentStrokePoints.clear(); drawEraser = false
@@ -360,7 +360,7 @@ fun EditorScreen(
     // Live preview bitmap for non-GPU tools (VIGNETTE uses GPU Canvas below for 120fps!)
     val previewBitmap = remember(
         previewSource, currentBitmap, activeTool, enhanceMode, selectedFilterId, selectedFrame,
-        selectedOverlay, rotationDeg, flipH, flipV, straightenDeg, skewX, skewY,
+        selectedOverlay, rotationDeg, flipH, flipV, roll, yaw, pitch,
         focusRadial, focusCx, focusCy, focusRadius,
         drawStrokes.size
     ) {
@@ -373,7 +373,7 @@ fun EditorScreen(
             AviaryTool.FRAMES -> ImageProcessor.applyFrame(previewSource, selectedFrame)
             AviaryTool.OVERLAYS -> ImageProcessor.applyOverlay(previewSource, selectedOverlay)
             AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(previewSource, rotationDeg, flipH, flipV)
-            AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(previewSource, straightenDeg, skewX, skewY)
+            AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(previewSource, roll, yaw, pitch)
             AviaryTool.FOCUS -> ImageProcessor.applyTiltFocus(previewSource, focusRadial, focusCx, focusCy, focusRadius)
             else -> currentBitmap
         }
@@ -560,7 +560,7 @@ fun EditorScreen(
                 activeTool == AviaryTool.ADJUST && activeAdjustSub >= 0 ->
                     listOf("Яркость", "Контраст", "Экспозиция", "Тепло", "Насыщение", "Затемнение")[activeAdjustSub]
                 activeTool == AviaryTool.TRANSFORM && transformTab >= 0 ->
-                    listOf("Горизонтально", "Выпрямить", "Вертикально")[transformTab]
+                    listOf("Поворот Y", "Поворот Z", "Наклон X")[transformTab]
                 activeTool != null -> activeTool!!.title
                 else -> "Фоторедактор"
             }
@@ -680,7 +680,7 @@ fun EditorScreen(
                             )
                             AviaryTool.SHARPNESS -> ImageProcessor.applySharpness(currentBitmap, sharpness)
                             AviaryTool.ORIENTATION -> ImageProcessor.applyOrientation(currentBitmap, rotationDeg, flipH, flipV)
-                            AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(currentBitmap, straightenDeg, skewX, skewY)
+                            AviaryTool.TRANSFORM -> ImageProcessor.applyTransform(currentBitmap, roll, yaw, pitch)
                             AviaryTool.FOCUS -> ImageProcessor.applyTiltFocus(currentBitmap, focusRadial, focusCx, focusCy, focusRadius)
                             AviaryTool.VIGNETTE -> ImageProcessor.applyVignette(currentBitmap, vignetteIntensity)
                             AviaryTool.CROP -> ImageProcessor.applyCrop(currentBitmap, cropLeft, cropTop, cropRight, cropBottom)
@@ -747,6 +747,13 @@ fun EditorScreen(
                                 canvasScale = (canvasScale * zoom).coerceIn(0.5f, 8f)
                                 canvasRotation = (canvasRotation + rotation) % 360f
                                 canvasPan += pan
+                            }
+                        }
+                        AviaryTool.TRANSFORM -> Modifier.pointerInput(Unit) {
+                            detectDragGestures { change, delta ->
+                                change.consume()
+                                yaw = (yaw + 140f * delta.x / size.width.coerceAtLeast(1)).coerceIn(-70f, 70f)
+                                pitch = (pitch - 140f * delta.y / size.height.coerceAtLeast(1)).coerceIn(-70f, 70f)
                             }
                         }
                         AviaryTool.DRAW -> Modifier.pointerInput(brushColor, brushWidthPx, drawEraser) {
@@ -1234,10 +1241,9 @@ fun EditorScreen(
                         AviaryTool.TRANSFORM -> TransformPanel(
                             activeTab = transformTab,
                             onTabSelect = { transformTab = it },
-                            skewX = skewX, onSkewX = { skewX = it },
-                            straighten = straightenDeg, onStraighten = { straightenDeg = it },
-                            skewY = skewY, onSkewY = { skewY = it },
-                            onCloseSub = { transformTab = -1 }
+                            yaw = yaw, onYaw = { yaw = it },
+                            straighten = roll, onStraighten = { roll = it },
+                            pitch = pitch, onPitch = { pitch = it }
                         )
                         AviaryTool.DRAW -> DrawPanel(
                             selectedColor = brushColor,
@@ -1563,22 +1569,22 @@ private fun OrientCircleBtn(label: String, icon: ImageVector, onClick: () -> Uni
 private fun TransformPanel(
     activeTab: Int,
     onTabSelect: (Int) -> Unit,
-    skewX: Float, onSkewX: (Float) -> Unit,
+    yaw: Float, onYaw: (Float) -> Unit,
     straighten: Float, onStraighten: (Float) -> Unit,
-    skewY: Float, onSkewY: (Float) -> Unit,
-    onCloseSub: () -> Unit
+    pitch: Float, onPitch: (Float) -> Unit
 ) {
     if (activeTab >= 0) {
         when (activeTab) {
-            0 -> CoralSliderPanel(skewX, -30f..30f, skewX.toInt(), onSkewX, onCloseSub, onCloseSub)
-            1 -> CoralSliderPanel(straighten, -30f..30f, straighten.toInt(), onStraighten, onCloseSub, onCloseSub)
-            else -> CoralSliderPanel(skewY, -30f..30f, skewY.toInt(), onSkewY, onCloseSub, onCloseSub)
+            0 -> CoralSliderPanel(yaw, -70f..70f, yaw.toInt(), onYaw)
+            1 -> CoralSliderPanel(straighten, -180f..180f, straighten.toInt(), onStraighten)
+            else -> CoralSliderPanel(pitch, -70f..70f, pitch.toInt(), onPitch)
         }
     } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            OrientCircleBtn("Горизонт.", Icons.Default.ViewModule) { onTabSelect(0) }
-            OrientCircleBtn("Выпрямить", Icons.Default.Straighten) { onTabSelect(1) }
-            OrientCircleBtn("Вертикаль", Icons.Default.ViewStream) { onTabSelect(2) }
+            OrientCircleBtn("Поворот Y", Icons.Default.ViewModule) { onTabSelect(0) }
+            OrientCircleBtn("Поворот Z", Icons.Default.RotateRight) { onTabSelect(1) }
+            OrientCircleBtn("Наклон X", Icons.Default.ViewStream) { onTabSelect(2) }
+            OrientCircleBtn("Сброс", Icons.Default.Refresh) { onYaw(0f); onPitch(0f); onStraighten(0f) }
         }
     }
 }
