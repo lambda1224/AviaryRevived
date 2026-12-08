@@ -37,10 +37,7 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#212B30")),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#212B30"))
-        )
+        enableEdgeToEdge()
 
         val galleryPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_IMAGES
@@ -213,7 +210,7 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        AviaryTheme(dark = true) { EditorScreen(
+                        EditorScreen(
                             initialBitmap = bmp,
                             onBack = { activeBitmap = null },
                             onSave = { finalBmp ->
@@ -225,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                     export(finalBmp)
                                 }
                             }
-                        ) }
+                        )
                     }
                 }
             }

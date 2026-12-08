@@ -426,7 +426,7 @@ fun EditorScreen(
                         ) {
                             Text(
                                 text = layer.name,
-                                color = Color.White,
+                                color = AviaryColors.TextPrimary,
                                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f)
                             )
@@ -437,7 +437,7 @@ fun EditorScreen(
                                 Icon(
                                     imageVector = if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                                     contentDescription = "Видимость",
-                                    tint = Color.White,
+                                    tint = AviaryColors.TextPrimary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -467,7 +467,7 @@ fun EditorScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showLayersDialog = false }) {
-                    Text("Закрыть", color = Color.White)
+                    Text("Закрыть", color = AviaryColors.TextPrimary)
                 }
             }
         )
@@ -535,8 +535,9 @@ fun EditorScreen(
             Text(
                 text = topTitle,
                 color = AviaryColors.TextPrimary,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
 
@@ -553,13 +554,13 @@ fun EditorScreen(
                     Icon(
                         imageVector = Icons.Default.Layers,
                         contentDescription = "Слои",
-                        tint = Color.White,
+                        tint = AviaryColors.TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Слой $layerBadge",
-                        color = Color.White,
+                        color = AviaryColors.TextPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -598,7 +599,7 @@ fun EditorScreen(
                         tint = if (historyIndex < history.lastIndex) AviaryColors.TextPrimary else AviaryColors.Divider
                     )
                 }
-                TextButton(enabled = layers.any { it.visible } && activeTool == null, onClick = {
+                FilledTonalButton(enabled = layers.any { it.visible } && activeTool == null, onClick = {
                     val visible = layers.filter { it.visible }
                     if (visible.size == 1 && visible.first().id == activeLayer.id) {
                         onSave(currentBitmap)
@@ -618,8 +619,8 @@ fun EditorScreen(
                     }
                 }) {
                     Text(
-                        text = "ГОТОВО",
-                        color = Color.White,
+                        text = "Готово",
+                        color = AviaryColors.TextPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.sp
                     )
@@ -676,7 +677,7 @@ fun EditorScreen(
                         activeTool = null
                     }
                 }) {
-                    Icon(Icons.Default.Check, contentDescription = "Применить", tint = Color.White)
+                    Icon(Icons.Default.Check, contentDescription = "Применить", tint = AviaryColors.TextPrimary)
                 }
             }
         }
@@ -1071,7 +1072,7 @@ fun EditorScreen(
             // Reset zoom/rotation chip (ibisPaint X convenience)
             if (abs(canvasScale - 1f) > 0.05f || abs(canvasRotation) > 1f || canvasPan != Offset.Zero) {
                 Surface(
-                    color = Color(0xBB263238),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -1083,7 +1084,7 @@ fun EditorScreen(
                 ) {
                     Text(
                         text = "${(canvasScale * 100).roundToInt()}% • Сброс",
-                        color = Color.White,
+                        color = AviaryColors.TextPrimary,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
@@ -1105,17 +1106,18 @@ fun EditorScreen(
                     state = toolTrayState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AviaryColors.SurfaceDark)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .navigationBarsPadding()
                         .padding(vertical = 10.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(AviaryTool.entries) { tool ->
                         Column(
                             modifier = Modifier
-                                .width(76.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                                .width(84.dp)
+                                .clip(MaterialTheme.shapes.large)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
                                 .clickable {
                                     resetToolState()
                                     if (tool == AviaryTool.STICKERS) {
@@ -1129,7 +1131,7 @@ fun EditorScreen(
                             Icon(
                                 imageVector = tool.icon,
                                 contentDescription = tool.title,
-                                tint = Color.White,
+                                tint = AviaryColors.TextPrimary,
                                 modifier = Modifier.size(26.dp)
                             )
                             Spacer(modifier = Modifier.height(6.dp))
@@ -1146,7 +1148,7 @@ fun EditorScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(AviaryColors.SurfaceDark)
+                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
@@ -1275,7 +1277,7 @@ private fun CoralSliderPanel(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             if (onCancel != null) {
                 IconButton(onClick = onCancel) {
-                    Icon(Icons.Default.Close, contentDescription = "Отмена", tint = Color.White)
+                    Icon(Icons.Default.Close, contentDescription = "Отмена", tint = AviaryColors.TextPrimary)
                 }
             }
             Slider(
@@ -1285,13 +1287,13 @@ private fun CoralSliderPanel(
                 colors = SliderDefaults.colors(
                     thumbColor = AviaryColors.CoralRed,
                     activeTrackColor = AviaryColors.CoralRed,
-                    inactiveTrackColor = Color(0xFF455A64)
+                    inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer
                 ),
                 modifier = Modifier.weight(1f)
             )
             if (onConfirm != null) {
                 IconButton(onClick = onConfirm) {
-                    Icon(Icons.Default.Check, contentDescription = "ОК", tint = Color.White)
+                    Icon(Icons.Default.Check, contentDescription = "ОК", tint = AviaryColors.TextPrimary)
                 }
             }
         }
@@ -1321,13 +1323,13 @@ private fun EnhancePanel(selected: EnhanceMode, onSelect: (EnhanceMode) -> Unit)
                     modifier = Modifier
                         .size(46.dp)
                         .clip(CircleShape)
-                        .background(if (isSel) AviaryColors.CoralRed else Color(0xFF37474F)),
+                        .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(icons[mode] ?: Icons.Default.AutoFixHigh, contentDescription = mode.label, tint = Color.White)
+                    Icon(icons[mode] ?: Icons.Default.AutoFixHigh, contentDescription = mode.label, tint = AviaryColors.TextPrimary)
                 }
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(mode.label, color = if (isSel) Color.White else AviaryColors.TextSecondary, fontSize = 11.sp)
+                Text(mode.label, color = if (isSel) AviaryColors.TextPrimary else AviaryColors.TextSecondary, fontSize = 11.sp)
             }
         }
     }
@@ -1359,7 +1361,7 @@ private fun EffectsPanel(source: Bitmap, selectedId: String, onSelect: (String) 
                         .border(if (isSel) 2.5.dp else 1.dp, if (isSel) AviaryColors.CoralRed else AviaryColors.Divider)
                 )
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(filter.name, color = if (isSel) Color.White else AviaryColors.TextSecondary, fontSize = 11.sp)
+                Text(filter.name, color = if (isSel) AviaryColors.TextPrimary else AviaryColors.TextSecondary, fontSize = 11.sp)
             }
         }
     }
@@ -1370,33 +1372,17 @@ private fun FramesPanel(selected: FrameStyle, onSelect: (FrameStyle) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(FrameStyle.entries) { frame ->
             val isSel = frame == selected
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) AviaryColors.CoralRed else AviaryColors.SurfaceElevated)
-                    .clickable { onSelect(frame) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(frame.label, color = Color.White, fontSize = 12.sp)
-            }
+            FilterChip(selected = isSel, onClick = { onSelect(frame) }, label = { Text(frame.label) })
         }
     }
 }
 
 @Composable
 private fun OverlaysPanel(selected: OverlayStyle, onSelect: (OverlayStyle) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        OverlayStyle.entries.forEach { style ->
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(OverlayStyle.entries) { style ->
             val isSel = style == selected
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSel) AviaryColors.CoralRed else AviaryColors.SurfaceElevated)
-                    .clickable { onSelect(style) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(style.label, color = Color.White, fontSize = 12.sp)
-            }
+            FilterChip(selected = isSel, onClick = { onSelect(style) }, label = { Text(style.label) })
         }
     }
 }
@@ -1435,16 +1421,7 @@ private fun CropPanel(selected: String, onSelect: (String) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(presets) { preset ->
             val isSel = preset == selected
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .border(1.dp, if (isSel) AviaryColors.CoralRed else AviaryColors.Divider, RoundedCornerShape(4.dp))
-                    .background(if (isSel) AviaryColors.CoralRed.copy(alpha = 0.2f) else Color.Transparent)
-                    .clickable { onSelect(preset) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(preset, color = if (isSel) AviaryColors.CoralRed else Color.White, fontSize = 12.sp)
-            }
+            FilterChip(selected = isSel, onClick = { onSelect(preset) }, label = { Text(preset) })
         }
     }
 }
@@ -1486,7 +1463,7 @@ private fun AdjustPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.clickable { onSubSelect(idx) }.padding(horizontal = 4.dp)
                 ) {
-                    Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(26.dp))
+                    Icon(icon, contentDescription = label, tint = AviaryColors.TextPrimary, modifier = Modifier.size(26.dp))
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(label, color = AviaryColors.TextSecondary, fontSize = 11.sp)
                 }
@@ -1510,11 +1487,11 @@ private fun FocusBtn(label: String, icon: ImageVector, selected: Boolean, onClic
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(if (selected) AviaryColors.CoralRed else Color(0xFF37474F)),
+                .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, contentDescription = label, tint = Color.White) }
+        ) { Icon(icon, contentDescription = label, tint = AviaryColors.TextPrimary) }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(label, color = if (selected) Color.White else AviaryColors.TextSecondary, fontSize = 11.sp)
+        Text(label, color = if (selected) AviaryColors.TextPrimary else AviaryColors.TextSecondary, fontSize = 11.sp)
     }
 }
 
@@ -1537,9 +1514,9 @@ private fun OrientationPanel(
 private fun OrientCircleBtn(label: String, icon: ImageVector, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
         Box(
-            modifier = Modifier.size(46.dp).clip(CircleShape).background(Color(0xFF37474F)),
+            modifier = Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, contentDescription = label, tint = Color.White) }
+        ) { Icon(icon, contentDescription = label, tint = AviaryColors.TextPrimary) }
         Spacer(modifier = Modifier.height(4.dp))
         Text(label, color = AviaryColors.TextSecondary, fontSize = 11.sp)
     }
@@ -1593,20 +1570,20 @@ private fun DrawPanel(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (!isEraser) AviaryColors.CoralRed else Color(0xFF37474F))
+                        .background(if (!isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable { onToggleEraser(false) }
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text("Кисть", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Кисть", color = AviaryColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isEraser) AviaryColors.CoralRed else Color(0xFF37474F))
+                        .background(if (isEraser) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                         .clickable { onToggleEraser(true) }
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Text("Стёрка", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Стёрка", color = AviaryColors.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             TextButton(onClick = onClear) {
@@ -1624,14 +1601,14 @@ private fun DrawPanel(
                 colors = SliderDefaults.colors(
                     thumbColor = AviaryColors.CoralRed,
                     activeTrackColor = AviaryColors.CoralRed,
-                    inactiveTrackColor = Color(0xFF455A64)
+                    inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer
                 ),
                 modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "${brushWidthPx.roundToInt()} px",
-                color = Color.White,
+                color = AviaryColors.TextPrimary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(56.dp)
@@ -1701,11 +1678,11 @@ private fun TextPanel(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSel) AviaryColors.CoralRed else Color(0xFF37474F))
+                            .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                             .clickable { onSelectBuiltInFont(idx) }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(builtIn[idx], color = Color.White, fontSize = 12.sp)
+                        Text(builtIn[idx], color = AviaryColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
                 items(customFonts, key = { it.second.absolutePath }) { (name, file) ->
@@ -1713,11 +1690,11 @@ private fun TextPanel(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSel) AviaryColors.CoralRed else Color(0xFF37474F))
+                            .background(if (isSel) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh)
                             .clickable { onSelectCustomFont(file.absolutePath) }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Text(name, color = Color.White, fontSize = 12.sp)
+                        Text(name, color = AviaryColors.TextPrimary, fontSize = 12.sp)
                     }
                 }
                 item {
