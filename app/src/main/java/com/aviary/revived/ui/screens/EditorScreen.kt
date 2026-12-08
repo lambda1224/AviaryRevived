@@ -101,6 +101,7 @@ data class EditorLayer(
     val name: String,
     val bitmap: Bitmap,
     val visible: Boolean = true,
+    val opacity: Float = 1f,
     val history: androidx.compose.runtime.snapshots.SnapshotStateList<Bitmap> = mutableStateListOf(bitmap),
     val cursor: MutableIntState = mutableIntStateOf(0)
 )
@@ -120,6 +121,8 @@ fun EditorScreen(
     val history = activeLayer.history
     var historyIndex by activeLayer.cursor
     val currentBitmap = activeLayer.bitmap
+    val documentWidth = layers.first().bitmap.width
+    val documentHeight = layers.first().bitmap.height
 
     var activeTool by remember { mutableStateOf<AviaryTool?>(null) }
 
@@ -225,12 +228,13 @@ fun EditorScreen(
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    ImageProcessor.loadBitmapFromUri(context, uri)
+                    ImageProcessor.loadBitmapFromUri(context, uri)?.let { ImageProcessor.fitLayer(it, documentWidth, documentHeight) }
                 }
                 if (bmp != null) {
                     val num = nextLayerId++
-                    layers.add(EditorLayer(num, "Фото $num", bmp, visible = true))
-                    activeLayerIndex = layers.lastIndex
+                    val insertAt = activeLayerIndex + 1
+                    layers.add(insertAt, EditorLayer(num, "Фото $num", bmp))
+                    activeLayerIndex = insertAt
                 } else {
                     Toast.makeText(context, "Не удалось загрузить фото", Toast.LENGTH_SHORT).show()
                 }
@@ -249,7 +253,8 @@ fun EditorScreen(
     var showTextColorRow by remember { mutableStateOf(false) }
     var showTextDialog by remember { mutableStateOf(false) }
 
-    fun pushBitmap(bmp: Bitmap) {
+    fun pushBitmap(result: Bitmap) {
+        val bmp = if (layers.size == 1) result else ImageProcessor.fitLayer(result, documentWidth, documentHeight)
         while (history.size - 1 > historyIndex) {
             history.removeAt(history.lastIndex)
         }
@@ -396,9 +401,10 @@ fun EditorScreen(
                         }
                         TextButton(onClick = {
                             val num = nextLayerId++
-                            val base = currentBitmap.copy(Bitmap.Config.ARGB_8888, true)
-                            layers.add(EditorLayer(num, "Слой $num", base, visible = true))
-                            activeLayerIndex = layers.lastIndex
+                            val base = Bitmap.createBitmap(currentBitmap.width, currentBitmap.height, Bitmap.Config.ARGB_8888)
+                            val insertAt = activeLayerIndex + 1
+                            layers.add(insertAt, EditorLayer(num, "Слой $num", base))
+                            activeLayerIndex = insertAt
                         }) {
                             Text("+ Слой", color = AviaryColors.CoralRed, fontWeight = FontWeight.Bold)
                         }
@@ -410,7 +416,32 @@ fun EditorScreen(
                     modifier = Modifier.heightIn(max = 320.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    layers.forEachIndexed { idx, layer ->
+                    Text("Непрозрачность: ${(activeLayer.opacity * 100).roundToInt()}%")
+                    Slider(value = activeLayer.opacity, onValueChange = { opacity ->
+                        layers[activeLayerIndex] = layers[activeLayerIndex].copy(opacity = opacity)
+                    })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        fun moveLayer(to: Int) {
+                            val moved = layers.removeAt(activeLayerIndex)
+                            layers.add(to, moved)
+                            activeLayerIndex = to
+                        }
+                        IconButton(enabled = activeLayerIndex < layers.lastIndex, onClick = { moveLayer(activeLayerIndex + 1) }) {
+                            Icon(Icons.Default.ArrowUpward, "Поднять слой")
+                        }
+                        IconButton(enabled = activeLayerIndex > 0, onClick = { moveLayer(activeLayerIndex - 1) }) {
+                            Icon(Icons.Default.ArrowDownward, "Опустить слой")
+                        }
+                        TextButton(onClick = {
+                            val num = nextLayerId++
+                            val insertAt = activeLayerIndex + 1
+                            layers.add(insertAt, EditorLayer(num, "Копия $num", activeLayer.bitmap, activeLayer.visible, activeLayer.opacity))
+                            activeLayerIndex = insertAt
+                        }) { Text("Копия") }
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn {
+                    items(layers.asReversed(), key = { it.id }) { layer ->
+                        val idx = layers.indexOfFirst { it.id == layer.id }
                         val isActive = idx == activeLayerIndex
                         Row(
                             modifier = Modifier
@@ -419,11 +450,12 @@ fun EditorScreen(
                                 .background(if (isActive) AviaryColors.CoralRed.copy(alpha = 0.25f) else AviaryColors.SurfaceElevated)
                                 .clickable {
                                     activeLayerIndex = idx
-                                    showLayersDialog = false
                                 }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Image(layer.bitmap.asImageBitmap(), null, Modifier.size(36.dp), contentScale = ContentScale.Fit)
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 text = layer.name,
                                 color = AviaryColors.TextPrimary,
@@ -463,6 +495,7 @@ fun EditorScreen(
                             }
                         }
                     }
+                }
                 }
             },
             confirmButton = {
@@ -601,15 +634,16 @@ fun EditorScreen(
                 }
                 FilledTonalButton(enabled = layers.any { it.visible } && activeTool == null, onClick = {
                     val visible = layers.filter { it.visible }
-                    if (visible.size == 1 && visible.first().id == activeLayer.id) {
+                    if (visible.size == 1 && visible.first().id == activeLayer.id && activeLayer.opacity == 1f && !currentBitmap.hasAlpha()) {
                         onSave(currentBitmap)
                     } else {
-                        val output = Bitmap.createBitmap(currentBitmap.width, currentBitmap.height, Bitmap.Config.ARGB_8888)
+                        val output = Bitmap.createBitmap(documentWidth, documentHeight, Bitmap.Config.ARGB_8888)
                         val canvas = android.graphics.Canvas(output)
-                        canvas.drawColor(android.graphics.Color.BLACK)
+                        canvas.drawColor(android.graphics.Color.WHITE)
                         val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
                         for (layer in visible) {
                             val image = layer.bitmap
+                            paint.alpha = (layer.opacity * 255).roundToInt()
                             val scale = minOf(output.width.toFloat() / image.width, output.height.toFloat() / image.height)
                             val dx = (output.width - image.width * scale) / 2f
                             val dy = (output.height - image.height * scale) / 2f
@@ -764,7 +798,7 @@ fun EditorScreen(
                 .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
-            val aspect = previewBitmap.width.toFloat() / previewBitmap.height.coerceAtLeast(1).toFloat()
+            val aspect = if (layers.size == 1) previewBitmap.width.toFloat() / previewBitmap.height else documentWidth.toFloat() / documentHeight
 
             Box(
                 modifier = Modifier
@@ -777,9 +811,14 @@ fun EditorScreen(
                         translationY = canvasPan.y
                     }
                     .onSizeChanged { canvasSize = it }
+                    .background(Color.White)
             ) {
                 for (layer in layers.filter { it.visible }) {
                     val selected = layer.id == activeLayer.id
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        alpha = layer.opacity
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }) {
                     Image(
                     bitmap = (if (selected) previewBitmap else layer.bitmap).asImageBitmap(),
                     contentDescription = "Фото",
@@ -787,14 +826,10 @@ fun EditorScreen(
                     colorFilter = if (selected) gpuColorFilter else null,
                     modifier = Modifier.fillMaxSize()
                     )
-                }
-
-                // Draw overlay (rendering only; gestures handled on outer screen-space Box!)
-                if (activeTool == AviaryTool.DRAW) {
+                if (selected && activeTool == AviaryTool.DRAW) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     ) {
                         val imgToScreenScale = size.width / currentBitmap.width.coerceAtLeast(1).toFloat()
                         fun drawPathList(points: List<PointF>, c: Color, widthPx: Float, eraser: Boolean) {
@@ -824,6 +859,8 @@ fun EditorScreen(
                         }
                         drawStrokes.forEach { drawPathList(it.points, Color(it.color), it.strokeWidthPx, it.isEraser) }
                         drawPathList(currentStrokePoints, brushColor, brushWidthPx, drawEraser)
+                    }
+                }
                     }
                 }
 

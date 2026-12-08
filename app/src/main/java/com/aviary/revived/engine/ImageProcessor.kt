@@ -467,8 +467,8 @@ object ImageProcessor {
     fun applyDrawStrokes(source: Bitmap, strokes: List<DrawStroke>): Bitmap {
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
         if (strokes.isEmpty()) return out
-        val overlay = Bitmap.createBitmap(out.width, out.height, Bitmap.Config.ARGB_8888)
-        val overlayCanvas = Canvas(overlay)
+        out.setHasAlpha(true)
+        val overlayCanvas = Canvas(out)
         val w = out.width.toFloat()
         val h = out.height.toFloat()
 
@@ -497,8 +497,17 @@ object ImageProcessor {
                 overlayCanvas.drawPath(path, paint)
             }
         }
-        Canvas(out).drawBitmap(overlay, 0f, 0f, null)
         return out
+    }
+
+    fun fitLayer(image: Bitmap, width: Int, height: Int): Bitmap {
+        if (image.width == width && image.height == height) return image
+        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val scale = minOf(width.toFloat() / image.width, height.toFloat() / image.height)
+        val dx = (width - image.width * scale) / 2f
+        val dy = (height - image.height * scale) / 2f
+        Canvas(result).drawBitmap(image, null, RectF(dx, dy, width - dx, height - dy), Paint(Paint.FILTER_BITMAP_FLAG))
+        return result
     }
 
     fun applyStickers(source: Bitmap, stickers: List<StickerItem>): Bitmap {
