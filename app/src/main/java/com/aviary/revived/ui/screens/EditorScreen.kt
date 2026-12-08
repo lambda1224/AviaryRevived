@@ -100,7 +100,9 @@ data class EditorLayer(
     val id: Long,
     val name: String,
     val bitmap: Bitmap,
-    val visible: Boolean = true
+    val visible: Boolean = true,
+    val history: androidx.compose.runtime.snapshots.SnapshotStateList<Bitmap> = mutableStateListOf(bitmap),
+    val cursor: MutableIntState = mutableIntStateOf(0)
 )
 
 @Composable
@@ -114,9 +116,10 @@ fun EditorScreen(
     var showLayersDialog by remember { mutableStateOf(false) }
     var nextLayerId by remember { mutableLongStateOf(2L) }
 
-    val history = remember { mutableStateListOf(initialBitmap) }
-    var historyIndex by remember { mutableIntStateOf(0) }
-    val currentBitmap = layers.getOrNull(activeLayerIndex)?.bitmap ?: history[historyIndex]
+    val activeLayer = layers[activeLayerIndex]
+    val history = activeLayer.history
+    var historyIndex by activeLayer.cursor
+    val currentBitmap = activeLayer.bitmap
 
     var activeTool by remember { mutableStateOf<AviaryTool?>(null) }
 
@@ -442,7 +445,9 @@ fun EditorScreen(
                                 IconButton(
                                     onClick = {
                                         layers.removeAt(idx)
-                                        if (activeLayerIndex >= layers.size) {
+                                        if (idx < activeLayerIndex) {
+                                            activeLayerIndex--
+                                        } else if (activeLayerIndex >= layers.size) {
                                             activeLayerIndex = layers.lastIndex
                                         }
                                     },
@@ -593,7 +598,25 @@ fun EditorScreen(
                         tint = if (historyIndex < history.lastIndex) AviaryColors.TextPrimary else AviaryColors.Divider
                     )
                 }
-                TextButton(onClick = { onSave(currentBitmap) }) {
+                TextButton(enabled = layers.any { it.visible } && activeTool == null, onClick = {
+                    val visible = layers.filter { it.visible }
+                    if (visible.size == 1 && visible.first().id == activeLayer.id) {
+                        onSave(currentBitmap)
+                    } else {
+                        val output = Bitmap.createBitmap(currentBitmap.width, currentBitmap.height, Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(output)
+                        canvas.drawColor(android.graphics.Color.BLACK)
+                        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+                        for (layer in visible) {
+                            val image = layer.bitmap
+                            val scale = minOf(output.width.toFloat() / image.width, output.height.toFloat() / image.height)
+                            val dx = (output.width - image.width * scale) / 2f
+                            val dy = (output.height - image.height * scale) / 2f
+                            canvas.drawBitmap(image, null, android.graphics.RectF(dx, dy, output.width - dx, output.height - dy), paint)
+                        }
+                        onSave(output)
+                    }
+                }) {
                     Text(
                         text = "ГОТОВО",
                         color = Color.White,
@@ -754,13 +777,16 @@ fun EditorScreen(
                     }
                     .onSizeChanged { canvasSize = it }
             ) {
-                Image(
-                    bitmap = previewBitmap.asImageBitmap(),
+                for (layer in layers.filter { it.visible }) {
+                    val selected = layer.id == activeLayer.id
+                    Image(
+                    bitmap = (if (selected) previewBitmap else layer.bitmap).asImageBitmap(),
                     contentDescription = "Фото",
                     contentScale = ContentScale.Fit,
-                    colorFilter = gpuColorFilter,
+                    colorFilter = if (selected) gpuColorFilter else null,
                     modifier = Modifier.fillMaxSize()
-                )
+                    )
+                }
 
                 // Draw overlay (rendering only; gestures handled on outer screen-space Box!)
                 if (activeTool == AviaryTool.DRAW) {

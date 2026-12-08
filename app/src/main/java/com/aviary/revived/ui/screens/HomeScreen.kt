@@ -1,6 +1,5 @@
 package com.aviary.revived.ui.screens
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,7 +27,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -40,11 +38,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aviary.revived.engine.ImageProcessor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 private val ClassicBarBg = Color(0xFF263238)
 private val ClassicFabBlue = Color(0xFF03A9F4)
 private val ClassicMutedIcon = Color(0xFF808A8F)
+private val thumbnailSlots = Semaphore(2)
 
 @Composable
 fun HomeScreen(
@@ -285,17 +286,13 @@ private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
 
     LaunchedEffect(uri) {
         if (thumb == null) {
-            thumb = withContext(Dispatchers.IO) {
-                ImageProcessor.loadThumbnail(context, uri, 192)
+            thumb = thumbnailSlots.withPermit {
+                withContext(Dispatchers.IO) {
+                    ImageProcessor.loadThumbnail(context, uri, 192)?.also { it.prepareToDraw() }
+                }
             }
         }
     }
-
-    val thumbAlpha by animateFloatAsState(
-        targetValue = if (thumb != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 200),
-        label = "thumbAlpha"
-    )
 
     Box(
         modifier = Modifier
@@ -305,12 +302,10 @@ private fun GalleryThumbnailCell(uri: Uri, onClick: () -> Unit) {
     ) {
         thumb?.let { bmp ->
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = remember(bmp) { bmp.asImageBitmap() },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(thumbAlpha)
+                modifier = Modifier.fillMaxSize()
             )
         }
     }

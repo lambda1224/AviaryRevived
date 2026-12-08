@@ -94,6 +94,16 @@ object ImageProcessor {
     }
 
     fun loadBitmapFromUri(context: Context, uri: Uri, maxDim: Int = 1440): Bitmap? {
+        return try {
+            decodeBitmap(context, uri, maxDim)
+        } catch (_: java.io.IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    private fun decodeBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -133,6 +143,10 @@ object ImageProcessor {
     private fun rotateByExif(bitmap: Bitmap, orientation: Int): Bitmap {
         val matrix = Matrix()
         when (orientation) {
+            ExifInterface.ORIENTATION_TRANSPOSE, ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(if (orientation == ExifInterface.ORIENTATION_TRANSPOSE) 90f else -90f)
+                matrix.postScale(-1f, 1f)
+            }
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
             ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
             ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
@@ -154,19 +168,24 @@ object ImageProcessor {
             }
         }
         val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        val uri = try {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        } catch (_: Exception) {
+            return null
+        }
         return try {
-            resolver.openOutputStream(uri)?.use { out ->
+            val written = resolver.openOutputStream(uri)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
             }
+            check(written == true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                check(resolver.update(uri, values, null, null) > 0)
             }
             uri
         } catch (_: Exception) {
-            resolver.delete(uri, null, null)
+            try { resolver.delete(uri, null, null) } catch (_: Exception) { /* Best effort cleanup. */ }
             null
         }
     }
@@ -364,8 +383,8 @@ object ImageProcessor {
     }
 
     fun applyCrop(source: Bitmap, left: Float, top: Float, right: Float, bottom: Float): Bitmap {
-        val x = (left.coerceIn(0f, 0.95f) * source.width).roundToInt()
-        val y = (top.coerceIn(0f, 0.95f) * source.height).roundToInt()
+        val x = (left.coerceIn(0f, 0.95f) * source.width).roundToInt().coerceAtMost(source.width - 1)
+        val y = (top.coerceIn(0f, 0.95f) * source.height).roundToInt().coerceAtMost(source.height - 1)
         val r = (right.coerceIn(0.05f, 1f) * source.width).roundToInt()
         val b = (bottom.coerceIn(0.05f, 1f) * source.height).roundToInt()
         val w = max(16, r - x)

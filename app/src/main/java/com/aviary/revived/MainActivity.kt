@@ -51,13 +51,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             AviaryTheme {
                 var activeBitmap by remember { mutableStateOf<Bitmap?>(null) }
-                var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+                var pendingCameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
                 var hasGalleryPermission by remember {
                     mutableStateOf(
                         ContextCompat.checkSelfPermission(this, galleryPermission) == PackageManager.PERMISSION_GRANTED
                     )
                 }
                 var galleryUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+                var saving by remember { mutableStateOf(false) }
+                var pendingExport by remember { mutableStateOf<Bitmap?>(null) }
+
+                fun export(bitmap: Bitmap) {
+                    if (saving) return
+                    saving = true
+                    val document = activeBitmap
+                    lifecycleScope.launch {
+                        try {
+                            val uri = withContext(Dispatchers.IO) {
+                                ImageProcessor.saveBitmapToGallery(this@MainActivity, bitmap)
+                            }
+                            if (uri != null) {
+                                galleryUris = listOf(uri) + galleryUris.filterNot { it == uri }
+                                if (activeBitmap === document) activeBitmap = null
+                                Toast.makeText(this@MainActivity, "Фото сохранено в галерею", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(this@MainActivity, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
+                            }
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }
+
+                val writePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) pendingExport?.let { export(it) }
+                    else Toast.makeText(this, "Для сохранения нужен доступ к хранилищу", Toast.LENGTH_SHORT).show()
+                    pendingExport = null
+                }
 
                 val galleryPermLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
@@ -102,6 +132,7 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.TakePicture()
                 ) { success ->
                     val uri = pendingCameraUri
+                    pendingCameraUri = null
                     if (success && uri != null) {
                         lifecycleScope.launch {
                             val bmp = withContext(Dispatchers.IO) {
@@ -122,7 +153,12 @@ class MainActivity : ComponentActivity() {
                         photoFile
                     )
                     pendingCameraUri = uri
-                    cameraLauncher.launch(uri)
+                    try {
+                        cameraLauncher.launch(uri)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        pendingCameraUri = null
+                        Toast.makeText(this, "Приложение камеры не найдено", Toast.LENGTH_SHORT).show()
+                    }
                 }
 
                 val cameraPermLauncher = rememberLauncherForActivityResult(
@@ -181,12 +217,12 @@ class MainActivity : ComponentActivity() {
                             initialBitmap = bmp,
                             onBack = { activeBitmap = null },
                             onSave = { finalBmp ->
-                                val savedUri = ImageProcessor.saveBitmapToGallery(this@MainActivity, finalBmp)
-                                if (savedUri != null) {
-                                    Toast.makeText(this@MainActivity, "Сохранено в Pictures/Photify!", Toast.LENGTH_LONG).show()
-                                    activeBitmap = null
+                                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                                    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                                    pendingExport = finalBmp
+                                    writePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                 } else {
-                                    Toast.makeText(this@MainActivity, "Ошибка сохранения", Toast.LENGTH_SHORT).show()
+                                    export(finalBmp)
                                 }
                             }
                         )
