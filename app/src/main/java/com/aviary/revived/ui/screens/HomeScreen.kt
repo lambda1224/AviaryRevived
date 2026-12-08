@@ -44,7 +44,6 @@ import kotlinx.coroutines.withContext
 
 private val ClassicBarBg = Color(0xFF263238)
 private val ClassicFabBlue = Color(0xFF03A9F4)
-private val ClassicMutedIcon = Color(0xFF808A8F)
 private val thumbnailSlots = Semaphore(2)
 
 @Composable
@@ -62,6 +61,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF1A1A1A))
+            .navigationBarsPadding()
     ) {
         // Classic Material Dark Blue-Grey Top Bar ("Галерея" + 3 dots)
         Row(
@@ -231,50 +231,6 @@ fun HomeScreen(
                     )
                 }
             }
-        }
-
-        // Non-clickable Bottom Bar (exact classic 4-tab visual)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(ClassicBarBg)
-                .navigationBarsPadding()
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Default.GridView,
-                    contentDescription = "Галерея",
-                    tint = Color.White,
-                    modifier = Modifier.size(22.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Галерея",
-                    color = Color.White,
-                    fontSize = 11.sp
-                )
-            }
-            Icon(
-                imageVector = Icons.Default.Explore,
-                contentDescription = null,
-                tint = ClassicMutedIcon,
-                modifier = Modifier.size(24.dp)
-            )
-            Icon(
-                imageVector = Icons.Default.Dashboard,
-                contentDescription = null,
-                tint = ClassicMutedIcon,
-                modifier = Modifier.size(24.dp)
-            )
-            Icon(
-                imageVector = Icons.Default.Person,
-                contentDescription = null,
-                tint = ClassicMutedIcon,
-                modifier = Modifier.size(24.dp)
-            )
         }
     }
 }
