@@ -2,40 +2,37 @@ package com.aviary.revived.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Exact classic Aviary dark slate + coral red + gallery cyan palette
 object AviaryColors {
-    val Background = Color(0xFF1C2327)
-    val SurfaceDark = Color(0xFF263238)
-    val SurfacePanel = Color(0xFF212B30)
-    val SurfaceElevated = Color(0xFF2F3B42)
-    val Divider = Color(0xFF36434A)
-    val HoloBlue = Color(0xFF03A9F4)
-    val CoralRed = Color(0xFFEF5350)
-    val TextPrimary = Color(0xFFF5F5F5)
-    val TextSecondary = Color(0xFFB0BEC5)
-    val DangerRed = Color(0xFFFF4444)
+    val Background @Composable get() = MaterialTheme.colorScheme.surface
+    val SurfaceDark @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+    val SurfaceElevated @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    val Divider @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    val HoloBlue @Composable get() = MaterialTheme.colorScheme.tertiary
+    val CoralRed @Composable get() = MaterialTheme.colorScheme.primary
+    val TextPrimary @Composable get() = MaterialTheme.colorScheme.onSurface
+    val TextSecondary @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-private val AviaryColorScheme = darkColorScheme(
-    primary = AviaryColors.CoralRed,
-    onPrimary = Color.White,
-    secondary = AviaryColors.HoloBlue,
-    background = AviaryColors.Background,
-    onBackground = AviaryColors.TextPrimary,
-    surface = AviaryColors.SurfaceDark,
-    onSurface = AviaryColors.TextPrimary,
-    surfaceVariant = AviaryColors.SurfaceElevated,
-    onSurfaceVariant = AviaryColors.TextSecondary,
-    outline = AviaryColors.Divider
-)
-
 @Composable
-fun AviaryTheme(content: @Composable () -> Unit) {
+fun AviaryTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val colors = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
     MaterialTheme(
-        colorScheme = AviaryColorScheme,
+        colorScheme = colors,
         content = content
     )
 }

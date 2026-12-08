@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     } else {
-                        EditorScreen(
+                        AviaryTheme(dark = true) { EditorScreen(
                             initialBitmap = bmp,
                             onBack = { activeBitmap = null },
                             onSave = { finalBmp ->
@@ -225,7 +225,7 @@ class MainActivity : ComponentActivity() {
                                     export(finalBmp)
                                 }
                             }
-                        )
+                        ) }
                     }
                 }
             }
