@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { activeBitmap = null },
                             onSave = { finalBmp ->
                                 if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
-                                    ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
                                     pendingExport = finalBmp
                                     writePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                 } else {
